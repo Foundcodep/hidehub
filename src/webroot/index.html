@@ -191,7 +191,7 @@ textarea.inp{width:100%;resize:vertical;font-family:ui-monospace,Menlo,monospace
       <button class="btn" type="button" id="cfgFull">全部重配</button>
       <button class="btn danger" type="button" id="cfgReboot">重启设备</button>
     </div>
-    <div class="hint">「全部重配」会重新安装包内全部子模块并执行 action.sh，再写全部配置，耗时较长，完成后建议重启。</div>
+    <div class="hint">「全部重配」会重新导入包内 HMA 规则并重写全部配置，耗时较长，完成后建议重启。</div>
   </section>
 </main>
 
@@ -590,11 +590,22 @@ function loadSubs(force){
     _subsLoading = false;
     var d = parseOut(rr ? rr.out : "");
     if(d && d.ok){ d.items = subsSort(d.items); S.subs = d; cacheSet("hub.subs", d); renderSubs(); }
+    else {
+      S.subs = {ok:false, err:(d && d.err) || String((rr && rr.out) || "").slice(0,160) || "manifest_failed"};
+      renderSubs();
+    }
   });
 }
 function renderSubs(){
   var box = $("subsBox"); if(!box) return;
   var d = S.subs;
+  if(d && d.ok === false){
+    box.innerHTML = '<section class="card"><div class="nm">子模块清单读取失败</div>'+
+      '<div class="ver" style="white-space:normal">'+esc(errText(d.err) || d.err)+'</div>'+
+      '<div class="acts"><div class="btn primary" data-subsretry="1">重新加载</div></div>'+
+      '<div class="hint">请确认网络可以访问 OpenList；内置 curl 需要有执行权限。</div></section>';
+    return;
+  }
   if(!d || !d.items){ box.innerHTML = '<section class="card"><div class="ver">子模块清单加载中…</div></section>'; return; }
   var miss = 0, upd = 0;
   for(var i=0;i<d.items.length;i++){
@@ -811,6 +822,8 @@ function bind(){
     if(!el || !el.closest) return;
     var sa = el.closest("[data-subact]");
     if(sa){ ev.preventDefault(); startUpdate(sa.getAttribute("data-subact")); return; }
+    var sr = el.closest("[data-subsretry]");
+    if(sr){ ev.preventDefault(); S.subs=null; _subsLoading=false; _subsAt=0; loadSubs(true); return; }
     var sm = el.closest("[data-submode]");
     if(sm){ ev.preventDefault(); installAllSubs(sm.getAttribute("data-submode")); return; }
     var sall = el.closest("[data-suball]");
@@ -1109,7 +1122,8 @@ function errText(e){
     no_module:"模块不存在", no_updatejson:"更新清单里没有这个模块", no_task:"没有进行中的更新",
     no_installer:"没有可用的模块安装器（ksud / magisk / apd）", interrupted:"后台任务被系统中断，请重试",
     stalled:"长时间没有进展，任务已停止，请重试", timeout:"处理超时，任务已停止，请重试",
-    start_failed:"无法启动下载安装任务，请重试"};
+    start_failed:"无法启动下载安装任务，请重试",
+    manifest_failed:"子模块清单获取失败，请检查网络或重新加载"};
   return m[e] || ("错误：" + (e || "unknown"));
 }
 

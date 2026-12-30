@@ -137,12 +137,16 @@ cp -af "$MODPATH"/. "$NEWL"/ 2>/dev/null
 rm -rf "$NEWL/META-INF" "$NEWL/update" 2>/dev/null
 chmod 0755 "$NEWL" "$NEWL/bin" "$NEWL/webroot" 2>/dev/null
 chmod 0755 "$NEWL/action.sh" "$NEWL/lib.sh" "$NEWL/bin/hub.sh" "$NEWL/boot-completed.sh" 2>/dev/null
+chmod 0755 "$NEWL/bin/curl" "$NEWL/bin/curl-core" 2>/dev/null
 chmod 0644 "$NEWL/module.prop" "$NEWL/uninstall.sh" "$NEWL/webroot/index.html" 2>/dev/null
 if [ -f "$NEWL/module.prop" ]; then
   rm -rf "$LIVE" 2>/dev/null
   mv "$NEWL" "$LIVE" 2>/dev/null || cp -af "$NEWL"/. "$LIVE"/ 2>/dev/null
   rm -rf "$NEWL" 2>/dev/null
   chmod 0755 "$LIVE" 2>/dev/null
+  chmod 0755 "$LIVE/bin" "$LIVE/bin"/* 2>/dev/null
+  chmod 0755 "$LIVE"/*.sh "$LIVE/payload"/*.sh 2>/dev/null
+  chmod 0644 "$LIVE/webroot/index.html" 2>/dev/null
   say "· 面板已就位（无需重启即可打开）"
 else
   rm -rf "$NEWL" 2>/dev/null
@@ -174,7 +178,7 @@ else
   say "! 缺少 lib.sh / payload，跳过自动配置"
 fi
 
-say "· 子模块请在面板里安装：打开「一键隐藏」→「子模块」→「测速」选加速器 →「全部安装/更新」"
+say "· 子模块请在面板里安装：打开「一键隐藏」→「子模块」→「全部安装/更新」"
 say "  （已装同名模块会比对版本：版本相同跳过，版本较新提示可更新）"
 
 # ---------- 4. 隐藏子模块 + 收尾 ----------
@@ -247,7 +251,7 @@ else
   printf 'overwrite\n' > /data/adb/hidehub/install_type 2>/dev/null
 fi
 
-chmod 0755 "$MODPATH"/*.sh "$MODPATH/bin"/* "$MODPATH/payload"/*.sh 2>/dev/null
+chmod 0755 "$MODPATH"/*.sh "$MODPATH/bin" "$MODPATH/bin"/* "$MODPATH/payload"/*.sh 2>/dev/null
 
 say "========== 完成 =========="
 [ -n "${AIN_FAILED:-}" ] && say "! 未完成：$AIN_FAILED（可在面板点「执行」重跑）"

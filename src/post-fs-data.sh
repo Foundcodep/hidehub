@@ -7,6 +7,12 @@ KS=
 for c in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -x "$c" ] && KS=$c && break; done
 mkdir -p "$STATE" 2>/dev/null
 [ -e "$M/hidehub/disable" ] && exit 0
+# 新刷入后管理器解压可能不保留 ZIP 的执行位；在面板和下载器被调用前修复
+HB="$M/hidehub"
+if [ -d "$HB" ]; then
+  chmod 0755 "$HB/bin" "$HB"/*.sh "$HB/payload"/*.sh 2>/dev/null
+  chmod 0755 "$HB/bin/hub.sh" "$HB/bin/curl" "$HB/bin/curl-core" 2>/dev/null
+fi
 echo "pf $(date +%H:%M:%S) start" >>"$LOG"
 # 每次开机把 LSPosed 放回管理器列表，保证它自己的开机脚本能正常跑（不自动安装管理器 APK）
 _lsp=/data/adb/modules/zygisk_lsposed

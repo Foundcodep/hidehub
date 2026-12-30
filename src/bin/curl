@@ -32,13 +32,16 @@ if [ -n "$url" ]; then
   # 写入 --resolve，仍把原始域名交给 TLS 的 SNI 与证书主机名校验。
   case "$host" in
     ""|*[!0-9.]*) ip=""
-      for _ns in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
+      for _ns in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox /data/adb/busybox /system/bin/busybox /system/xbin/busybox; do
         [ -x "$_ns" ] || continue
         ip=$("$_ns" nslookup "$host" 2>/dev/null | sed -n 's/^Address[0-9 ]*: //p' | tail -1 | awk '{print $1}')
         [ -n "$ip" ] && break
       done
       if [ -z "$ip" ] && command -v nslookup >/dev/null 2>&1; then
         ip=$(nslookup "$host" 2>/dev/null | sed -n 's/^Address[0-9 ]*: //p' | tail -1 | awk '{print $1}')
+      fi
+      if [ -z "$ip" ] && command -v ping >/dev/null 2>&1; then
+        ip=$(ping -c 1 -W 1 "$host" 2>/dev/null | sed -n 's/.*(\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)).*/\1/p' | head -1)
       fi
       case "$ip" in ""|*[!0-9.]*) ip="" ;; esac
       [ -n "$ip" ] && add_resolve="--resolve $host:$port:$ip"
