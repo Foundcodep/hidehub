@@ -3,7 +3,7 @@
 
 用法：
   python3 tools/make_github_update.py --repo OWNER/REPO --tag v1.32 \
-      --zip "一键隐藏-v1.32.zip" [--path release] [--set-module-prop]
+      --zip "hidehub-v1.32.zip" [--path release] [--set-module-prop]
 
 发布流程：
   1. 把模块包上传到 GitHub Release（tag 例如 v1.32，附件名与 --zip 一致）
