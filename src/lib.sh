@@ -212,33 +212,40 @@ ain_http_get() { # $1=url $2=out $3=超时秒
 	return 1
 }
 
-ain_url_candidates() { # 输出下载候选：默认只直连；subs.conf mirror=1 时才在直连后追加镜像
-	_mirror=$(ain_subs_conf mirror 2>/dev/null)
+ain_mirror_apply() { # $1=prefix $2=url → 输出加速后的 url（不适用则不输出）
 	case "$1" in
-		https://raw.githubusercontent.com/*)
-			printf '%s\n' "$1"
-			if [ "$_mirror" = "1" ]; then
-				_rest=${1#https://raw.githubusercontent.com/}
-				_usr=${_rest%%/*}; _rest=${_rest#*/}
-				_rep=${_rest%%/*}; _rest=${_rest#*/}
-				printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_usr" "$_rep" "$_rest"
-				for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-					printf '%s%s\n' "$_pre" "$1"
-				done
-			fi
-			;;
-		*githubusercontent.com*|*github.com*)
-			printf '%s\n' "$1"
-			if [ "$_mirror" = "1" ]; then
-				for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-					printf '%s%s\n' "$_pre" "$1"
-				done
-			fi
+		"") printf '%s\n' "$2" ;;
+		"https://cdn.jsdelivr.net/gh/")
+			case "$2" in
+				https://raw.githubusercontent.com/*)
+					_am_rest=${2#https://raw.githubusercontent.com/}
+					_am_usr=${_am_rest%%/*}; _am_rest=${_am_rest#*/}
+					_am_rep=${_am_rest%%/*}; _am_rest=${_am_rest#*/}
+					printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_am_usr" "$_am_rep" "$_am_rest"
+					;;
+			esac
 			;;
 		*)
-			printf '%s\n' "$1"
+			case "$2" in
+				*github.com*|*githubusercontent.com*) printf '%s%s\n' "$1" "$2" ;;
+			esac
 			;;
 	esac
+}
+
+ain_url_candidates() { # 输出下载候选：选了加速器则加速优先再直连；未选默认直连，mirror=1 时追加默认镜像
+	_au_pre=$(ain_subs_conf mirror_prefix 2>/dev/null)
+	if [ -n "${_au_pre:-}" ]; then
+		ain_mirror_apply "$_au_pre" "$1"
+		printf '%s\n' "$1"
+		return 0
+	fi
+	printf '%s\n' "$1"
+	if [ "$(ain_subs_conf mirror 2>/dev/null)" = "1" ]; then
+		for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/" "https://cdn.jsdelivr.net/gh/"; do
+			ain_mirror_apply "$_pre" "$1"
+		done
+	fi
 }
 
 ain_get_url() { # $1=out $2=超时 $3...=候选 url

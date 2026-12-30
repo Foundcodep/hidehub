@@ -1125,6 +1125,22 @@ function renderCfg(){
   h+=selRow("manager","manager","按哪个管理器写内核特性",mg.manager,[["auto","自动识别"],["ksu","KernelSU"],["finasu","FinaSU"]]);
   h+='</section>';
 
+  var sb=c.subs||{};
+  h+='<section class="card cfgsec"><div class="nm">GitHub 下载加速</div>';
+  h+='<div class="ver" style="white-space:normal">子模块/更新包下载可走公共 GitHub 加速器，可先测速再手动选择</div>';
+  h+='<div class="fld"><div class="fl"><b>当前加速器</b><i>subs.mirror_prefix</i></div><select class="inp" id="mirrorSel" data-sec="subs" data-key="mirror_prefix">';
+  h+='<option value=""'+(String(sb.mirror_prefix||"")===""?' selected':'')+'>直连 GitHub（不用加速）</option>';
+  var _ms=(c.mirrors||[]);
+  for(var mi=0; mi<_ms.length; mi++){
+    var mm=_ms[mi];
+    if(!mm.prefix) continue;
+    h+='<option value="'+esc(mm.prefix)+'"'+(String(sb.mirror_prefix||"")===mm.prefix?' selected':'')+'>'+esc(mm.name)+'（'+esc(mm.prefix)+'）</option>';
+  }
+  h+='</select></div>';
+  h+='<div class="acts"><button class="btn" type="button" id="mirrorTest">测速</button></div>';
+  h+='<div id="mirrorRes"></div>';
+  h+='<div class="hint">测速会下载 subs 里的 UFCS.zip（约 1MB）比较耗时；选好后点上方「保存并应用」，之后安装和面板下载都会走它。留空=直连。</div></section>';
+
   var hr=c.hma?c.hma.rules:0;
   h+='<section class="card cfgsec"><div class="nm">HMA 隐藏规则</div><div class="ver" style="white-space:normal">使用包内 hma_config.json，当前约 '+esc(String(hr))+' 条</div>';
   h+='<div class="acts"><button class="btn" type="button" data-hma-reload="1">重新导入包内 HMA 规则</button><button class="btn" type="button" data-open="hma_oss_zygisk">打开 HMA App</button></div></section>';
@@ -1254,6 +1270,36 @@ function showTab(name){
   if(cv) cv.hidden=(name!=="cfg");
   if(name==="cfg" && !CFG) loadCfg();
 }
+function renderMirrorRes(d){
+  var box=$("mirrorRes"); if(!box) return;
+  var items=(d&&d.items)||[];
+  var h="";
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    var st = it.ok ? (it.ms+" ms · "+it.kb+" KB/s") : (it.err==="not_supported"?"不支持该链接":(it.err==="timeout"?"超时":"失败"));
+    var cls = it.ok ? (it.ms<1500?"m ok":"m") : "m bad";
+    h+='<div class="fld"><div class="fl"><b>'+esc(it.name)+'</b><i>'+esc(it.prefix||"直连")+'</i></div>'+
+       '<span class="'+cls+'">'+esc(st)+'</span>'+
+       '<button class="btn" type="button" style="flex:0 0 auto;height:28px;min-width:0;padding:0 8px;font-size:11px" data-mirror-pick="'+esc(it.prefix||"")+'">选用</button></div>';
+  }
+  box.innerHTML = h || '<div class="hint">没有测速结果</div>';
+}
+function testMirrors(){
+  if(S.busy) return;
+  if(!CFG) return;
+  S.busy=true;
+  showProgress("正在测速 GitHub 加速器","依次下载约 1MB 测试文件，最多 20 秒一个…");
+  sh("mirrortest", 180000).then(function(t){
+    S.busy=false;
+    closeSheet();
+    var d=parseOut(t);
+    if(!d || !d.items){ toast("测速失败"); return; }
+    renderMirrorRes(d);
+    var ok=0; for(var i=0;i<d.items.length;i++) if(d.items[i].ok) ok++;
+    toast("测速完成，可用 " + ok + " 个");
+  });
+}
+
 function bindCfg(){
   var tabs=document.querySelectorAll("#tabs .tab");
   for(var i=0;i<tabs.length;i++){
@@ -1272,6 +1318,13 @@ function bindCfg(){
     var el=ev.target;
     if(!el || !el.closest) return;
     if(el.closest("[data-hma-reload]")){ hmaReload(); return; }
+    if(el.id === "mirrorTest"){ testMirrors(); return; }
+    var mp=el.closest("[data-mirror-pick]");
+    if(mp){
+      var sel=$("mirrorSel");
+      if(sel){ sel.value=mp.getAttribute("data-mirror-pick")||""; toast("已选择，点「保存并应用」生效"); }
+      return;
+    }
   }, false);
 }
 

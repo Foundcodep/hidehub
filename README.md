@@ -2,7 +2,7 @@
 
 KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge 和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.42**（versionCode 142）
+- 当前版本：**1.44**（versionCode 144）
 - 主包体积：约 **2 MB**（子模块不再打包进主包，刷入/更新时从本仓库 `subs/` 在线拉取；LSPosed 需手动刷入）
 - 更新源：`https://github.com/Foundcodep/hidehub/releases/latest/download/update.json`
 - 最低要求：Android 10 (API 29)+，arm64 设备
@@ -12,7 +12,8 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 ## 特性
 
 - **一个面板**：WebUI 里用卡片展示每个子模块的状态（启用/停用、App 是否安装、隐藏规则条数、Zygisk 是否运行、是否待重启），可打开模块自己的界面或 App、开关模块、执行 `action.sh`、卸载。
-- **全部配置页**：在面板里直接编辑并重新应用全部配置——Zygisk Next、SUSFS 管理器、内核特性、Kill UID 包名、FuseHide 包名、管理器识别、HMA 规则重载。
+- **全部配置页**：在面板里直接编辑并重新应用全部配置——Zygisk Next、SUSFS 管理器、内核特性、Kill UID 包名、FuseHide 包名、管理器识别、HMA 规则重载、GitHub 下载加速。
+- **GitHub 下载加速器（可选 + 测速）**：面板「全部配置 → GitHub 下载加速」里可以先测速（依次下载约 1MB 测试文件比较耗时），再手动选用直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr 之一。选定后写入 `subs.conf` 的 `mirror_prefix`，之后面板检测更新、下载更新包、刷入时拉取子模块都会优先走它，失败再回退直连。默认留空 = 纯直连（手机有代理时推荐）。
 - **安装时自选方式**：刷入时用音量键选择「全新安装（清空 /data/adb 旧残留）」或「覆盖安装（保留现有数据）」，15 秒不按键自动判断。
 - **安装时拉取最新子模块**：子模块统一放在仓库 `subs/`，刷入或面板「执行」时按 `subs/manifest.json` 下载，并对自带 `updateJson` 的模块再直查一次上游，保证拿到最新版。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
@@ -142,6 +143,17 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 ---
 
 ## 更新源与下载通道
+
+### GitHub 下载加速器
+
+- 面板：**全部配置 → GitHub 下载加速**，点「测速」逐个测（直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr），
+  结果里显示耗时（ms）和速度（KB/s），点「选用」再点「保存并应用」即可生效。
+- 配置项（`src/payload/config/subs.conf`）：
+  - `mirror_prefix=`：选中的加速器前缀（如 `https://ghproxy.net/`）；留空 = 直连
+  - `mirror=0|1`：未选加速器时，是否在直连失败后自动回退默认镜像（默认 0）
+- 生效范围：面板更新检测（`hub.sh`）、下载更新包、刷入时拉取子模块（`lib.sh`）、面板自动补装子模块。
+  选定加速器后一律「加速器优先 → 直连兜底」；测速时只要求能下到内容即算可用。
+
 
 - 子模块/清单下载默认**直连 GitHub**；镜像加速由 `src/payload/config/subs.conf` 的 `mirror` 控制：`0`（默认）=只直连，`1`=直连失败后回退镜像（jsDelivr / ghproxy / gh-proxy / ghfast）。
 

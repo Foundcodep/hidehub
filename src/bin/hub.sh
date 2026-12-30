@@ -543,28 +543,19 @@ http_fetch(){ # $1=url $2=out $3=超时秒
   $_w -q -T "$_t" -O "$_o" "$_u" >/dev/null 2>&1
 }
 # 抓取 updateJson：GitHub 直连失败时走镜像
-fetch_json(){ # $1 url, $2 out；默认直连；subs.conf mirror=1 时直连失败才走镜像
+fetch_json(){ # $1 url, $2 out；按 subs.conf 的加速器（或直连）抓取
   u=$1; o=$2
   ts=$(date +%s)
-  _mir=$(subs_conf mirror 2>/dev/null)
   qsep(){ case "$1" in *\?*) printf '&' ;; *) printf '?' ;; esac; }
-  try(){ [ -s "$o" ] && return 0; rm -f "$o"; http_fetch "$1$(qsep "$1")t=$ts" "$o" 15 && [ -s "$o" ]; }
-  try "$u" && return 0
-  [ "$_mir" = "1" ] || return 1
-  case "$u" in
-    https://raw.githubusercontent.com/*)
-      jd=$(printf '%s' "$u" | sed -n 's#^https://raw\.githubusercontent\.com/\([^/]*\)/\([^/]*\)/\(.*\)$#https://cdn.jsdelivr.net/gh/\1/\2@\3#p')
-      [ -n "$jd" ] && try "$jd" && return 0
-      for pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-        try "${pre}$u" && return 0
-      done
-      ;;
-    *githubusercontent.com*|*github.com*)
-      for pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-        try "${pre}$u" && return 0
-      done
-      ;;
-  esac
+  while IFS= read -r _cand; do
+    [ -n "$_cand" ] || continue
+    rm -f "$o"
+    if http_fetch "$_cand$(qsep "$_cand")t=$ts" "$o" 15 && [ -s "$o" ]; then
+      return 0
+    fi
+  done <<EOF
+$(git_dl_candidates "$u")
+EOF
   return 1
 }
 
@@ -598,6 +589,102 @@ subs_conf(){ # $1 = subs.conf 的键
 	[ -f "$_f" ] || return 0
 	sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*//p' "$_f" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
+mirror_prefix(){ subs_conf mirror_prefix; }
+
+mirror_catalog(){ # 输出 id|名称|前缀
+  printf '%s\n' \
+    'direct|直连 GitHub（不用加速）|' \
+    'ghproxy|ghproxy.net|https://ghproxy.net/' \
+    'ghproxy_com|gh-proxy.com|https://gh-proxy.com/' \
+    'ghfast|ghfast.top|https://ghfast.top/' \
+    'jsdelivr|jsDelivr CDN|https://cdn.jsdelivr.net/gh/'
+}
+
+mirror_apply(){ # $1=prefix $2=url → 输出加速后的 url（不适用则不输出）
+  _ma_pre=$1; _ma_url=$2
+  case "$_ma_pre" in
+    "") printf '%s\n' "$_ma_url" ;;
+    "https://cdn.jsdelivr.net/gh/")
+      case "$_ma_url" in
+        https://raw.githubusercontent.com/*)
+          _ma_rest=${_ma_url#https://raw.githubusercontent.com/}
+          _ma_usr=${_ma_rest%%/*}; _ma_rest=${_ma_rest#*/}
+          _ma_rep=${_ma_rest%%/*}; _ma_rest=${_ma_rest#*/}
+          printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_ma_usr" "$_ma_rep" "$_ma_rest"
+          ;;
+      esac
+      ;;
+    *)
+      case "$_ma_url" in
+        *github.com*|*githubusercontent.com*) printf '%s%s\n' "$_ma_pre" "$_ma_url" ;;
+      esac
+      ;;
+  esac
+}
+
+git_dl_candidates(){ # $1=url → 按优先级输出候选下载地址
+  _gd_url=$1; _gd_pre=$(mirror_prefix)
+  if [ -n "${_gd_pre:-}" ]; then
+    # 面板选了加速器：先走加速，再直连兜底
+    mirror_apply "$_gd_pre" "$_gd_url"
+    printf '%s\n' "$_gd_url"
+  else
+    printf '%s\n' "$_gd_url"
+    if [ "$(subs_conf mirror 2>/dev/null)" = "1" ]; then
+      for _gd_p in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/" "https://cdn.jsdelivr.net/gh/"; do
+        mirror_apply "$_gd_p" "$_gd_url"
+      done
+    fi
+  fi
+}
+
+cmd_mirrortest(){ # 逐个加速器测速：下载 subs 里的 UFCS.zip（约 1MB）
+  _mb=$(subs_conf base | sed 's#/*$##')
+  if [ -n "${_mb:-}" ]; then
+    _mt_url="${_mb}/UFCS.zip"
+  else
+    _mt_url=$(subs_conf manifest)
+  fi
+  _tmpf="$STATE/.mirrortest.$$"
+  _tf="$STATE/.mirrortest.t"
+  _cur=$(mirror_prefix)
+  printf '{"ok":true,"current":"%s","target":"%s","items":[' "$(json_esc "$_cur")" "$(json_esc "$_mt_url")"
+  _first=1
+  mirror_catalog | while IFS='|' read -r _mi _mn _mp; do
+    [ -n "$_mi" ] || continue
+    _cand=$(mirror_apply "$_mp" "$_mt_url")
+    [ -n "$_cand" ] || _cand=""
+    _res_ok=false; _ms=0; _kb=0; _err=""
+    if [ -z "$_cand" ]; then
+      _err="not_supported"
+    else
+      rm -f "$_tmpf" 2>/dev/null
+      _t0=$(date +%s%N)
+      if http_fetch "$_cand" "$_tmpf" 20 && [ -s "$_tmpf" ]; then
+        _t1=$(date +%s%N)
+        _ms=$(( (_t1 - _t0) / 1000000 ))
+        _sz=$(stat -c %s "$_tmpf" 2>/dev/null); [ -n "$_sz" ] || _sz=0
+        # 兜底：部分设备的 shell 算不了 64 位差值，退化成秒级测量
+        if [ "$_ms" -le 0 ] 2>/dev/null; then
+          _ms=$(( (${_t1:0:${#_t1}-6} - ${_t0:0:${#_t0}-6}) ))
+          [ "$_ms" -gt 0 ] 2>/dev/null || _ms=1
+        fi
+        _kb=$(( _sz / _ms ))
+        if [ "$_sz" -gt 1000 ]; then _res_ok=true; else _res_ok=false; _err="empty"; fi
+      else
+        _err="timeout"
+      fi
+      rm -f "$_tmpf" 2>/dev/null
+    fi
+    [ "$_first" = 1 ] || printf ','
+    _first=0
+    printf '{"id":"%s","name":"%s","prefix":"%s","ok":%s,"ms":%s,"kb":%s,"err":"%s"}' \
+      "$_mi" "$(json_esc "$_mn")" "$(json_esc "$_mp")" "$_res_ok" "$_ms" "$_kb" "$_err"
+  done
+  rm -f "$_tmpf" "$_tf" 2>/dev/null
+  printf ']}\n'
+}
+
 subs_manifest_url(){ subs_conf manifest; }
 subs_manifest_get(){ # $1 = 输出文件
 	_mu=$(subs_manifest_url)
@@ -636,18 +723,14 @@ subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
 	[ -n "$_du" ] || return 1
 	mkdir -p "${_dout%/*}" 2>/dev/null
 	_dtmp="${_dout}.part.$$"
-	_dmir=$(subs_conf mirror 2>/dev/null)
-	_dlist=""
-	[ "$_dmir" = "1" ] && _dlist="https://ghproxy.net/ https://gh-proxy.com/ https://ghfast.top/"
-	for _dp in "" $_dlist; do
-		case "$_dp" in
-			"") _du2="$_du" ;;
-			*) case "$_du" in *github.com*|*githubusercontent.com*) _du2="$_dp$_du" ;; *) continue ;; esac ;;
-		esac
+	while IFS= read -r _du2; do
+		[ -n "$_du2" ] || continue
 		http_fetch "$_du2" "$_dtmp" 300 || continue
 		unzip -t "$_dtmp" >/dev/null 2>&1 || { rm -f "$_dtmp"; continue; }
-		mv -f "$_dtmp" "$_dout" 2>/dev/null && return 0
-	done
+		if mv -f "$_dtmp" "$_dout" 2>/dev/null; then return 0; fi
+	done <<EOF
+$(git_dl_candidates "$_du")
+EOF
 	rm -f "$_dtmp" 2>/dev/null
 	return 1
 }
@@ -861,18 +944,17 @@ do_update(){ # $1 = 模块 id（后台执行）
     return 0
   }
 
+  _zurl0=$zurl
   ok_dl=0
-  # 先直连；仅当 subs.conf mirror=1 且直连失败时才走镜像
-  dl_try "" && ok_dl=1
-  if [ "$ok_dl" != 1 ] && [ "$(subs_conf mirror 2>/dev/null)" = "1" ]; then
-    case "$zurl" in
-      *github.com*|*githubusercontent.com*) mlist="https://ghproxy.net/ https://gh-proxy.com/ https://ghfast.top/ " ;;
-      *) mlist="" ;;
-    esac
-    for pre in $mlist; do
-      dl_try "$pre" && { ok_dl=1; break; }
-    done
-  fi
+  # 按 subs.conf 的加速器（或直连）依次尝试
+  while IFS= read -r _zc; do
+    [ -n "$_zc" ] || continue
+    zurl="$_zc"
+    if dl_try ""; then ok_dl=1; break; fi
+  done <<EOF
+$(git_dl_candidates "$_zurl0")
+EOF
+  zurl=$_zurl0
 
   if [ "$ok_dl" != 1 ]; then
     printf '{"running":false,"ok":false,"err":"download_failed","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
@@ -1068,6 +1150,16 @@ cmd_cfg_get(){
   printf '}'
   printf ',"fusehide":'
   cfg_list_json "$CFGDIR/fusehide_apps.conf"
+  printf ',"subs":'; cfg_kv_json "$CFGDIR/subs.conf"
+  printf ',"mirrors":['
+  _mf=1
+  mirror_catalog | while IFS='|' read -r _mi _mn _mp; do
+    [ -n "$_mi" ] || continue
+    [ "$_mf" = 1 ] || printf ','
+    _mf=0
+    printf '{"id":"%s","name":"%s","prefix":"%s"}' "$_mi" "$(json_esc "$_mn")" "$(json_esc "$_mp")"
+  done
+  printf ']'
   printf ',"hma":{"rules":%s}' "$(rules_count)"
   printf '}\n'
 }
@@ -1100,6 +1192,7 @@ cmd_cfg_put(){ # $1 = base64 文本：每行 section<TAB>key<TAB>value
       ksu) _f="$CFGDIR/ksu_features.conf" ;;
       ksuksu) _f="$CFGDIR/ksu_features.ksu.conf" ;;
       manager) _f="$CFGDIR/manager.conf" ;;
+      subs) _f="$CFGDIR/subs.conf" ;;
       killuid) _f="$CFGDIR/killuid_config" ;;
       *) _err="bad_section"; break ;;
     esac
@@ -1204,6 +1297,7 @@ case "${1:-status}" in
   devmode) cmd_devmode "${2:-0}" ;;
   url) cmd_url "${2:-}" ;;
   cfgget) cmd_cfg_get ;;
+  mirrortest) cmd_mirrortest ;;
   cfgput) cmd_cfg_put "${2:-}" ;;
   cfglistput) cmd_cfg_listput "${2:-}" "${3:-}" ;;
   cfgapply) cmd_cfg_apply ;;
