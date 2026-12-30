@@ -123,7 +123,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 | fgetpriority-next | `fgetpriority-next` | v0.0.18 (18) | 自带 `updateJson` |
 | 充电加速 | `UFCS` | 1.0 (1) | 无上游更新源，手动替换 `subs/UFCS.zip` |
 | DSH Root Bridge | `dsh-ksu-bridge` | v3.19.0 | 自带 `updateJson`；管理器模块列表隐藏，面板卡片保留，开机由 hidehub 接管 `post-fs-data.sh` / `service.sh` |
-| Ad Regulator MVP（去广告） | `ADK_MVP` | v1.3.9 (13809) | 自带 `updateJson`（`Foundcodep/Ad-Regulator` Release）；面板内置卡片，管理器列表隐藏，服务由 hidehub 开机接管 |
+| Ad Regulator MVP（去广告） | `ADK_MVP` | v1.3.10 (13810) | 自带 `updateJson`（`Foundcodep/Ad-Regulator` Release）；面板内置卡片，管理器列表隐藏，服务由 hidehub 开机接管 |
 | A神奇的秘密（SingBox_For_Magisk） | `SingBox_For_Magisk` | 20261227_reF1nd-eBPF (27) | 手动维护 `subs/SingBox_For_Magisk.zip`；面板内置卡片，管理器列表隐藏，开机由 hidehub 接管服务 |
 | NoMount（元模块） | `nomount` | v2.4.1 (900) | 最后安装；保留面板子模块入口和管理器启动功能，管理器模块列表隐藏 |
 

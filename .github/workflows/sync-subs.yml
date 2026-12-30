@@ -12,6 +12,8 @@ on:
         type: boolean
         default: false
   push:
+    branches:
+      - main
     paths:
       - "src/payload/modules/**"
       - "subs/*.zip"
@@ -22,6 +24,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: sync-subs
+  cancel-in-progress: false
 
 jobs:
   sync:
