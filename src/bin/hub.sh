@@ -581,6 +581,53 @@ selfinfo(){ # 读取本模块 update.json 原文
 	fi
 }
 
+# ---------------- 子模块更新清单（GitHub 仓库 subs/manifest.json） ----------------
+subs_conf(){ # $1 = subs.conf 的键
+	_f="$MODDIR/payload/config/subs.conf"
+	[ -f "$_f" ] || return 0
+	sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*//p' "$_f" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
+}
+subs_manifest_url(){ subs_conf manifest; }
+subs_manifest_get(){ # $1 = 输出文件
+	_mu=$(subs_manifest_url)
+	[ -n "${_mu:-}" ] || return 1
+	fetch_json "$_mu" "$1"
+}
+man_line(){ # $1=manifest 文件 $2=模块 id；输出该模块的单行 JSON
+	[ -f "$1" ] || return 1
+	grep -m1 "\"id\":\"$2\"" "$1" 2>/dev/null
+}
+man_field(){ # $1=单行 JSON $2=字段名（字符串值）
+	printf '%s' "$1" | sed -n 's/.*"'"$2"'":"\([^"]*\)".*/\1/p' | head -1
+}
+man_num(){ # $1=单行 JSON $2=字段名（数字值）
+	printf '%s' "$1" | sed -n 's/.*"'"$2"'":\([0-9][0-9]*\).*/\1/p' | head -1
+}
+man_to_json(){ # $1=单行 JSON $2=输出 update.json
+	_v=$(man_field "$1" version)
+	_c=$(man_num "$1" versionCode)
+	_u=$(man_field "$1" url)
+	[ -n "${_u:-}" ] || return 1
+	printf '{"version":"%s","versionCode":%s,"zipUrl":"%s"}\n' "$(json_esc "$_v")" "${_c:-0}" "$(json_esc "$_u")" > "$2"
+}
+resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；先模块自带 updateJson，再 subs 清单兜底
+	_rid=$1; _rd=$2; _rout=$3
+	if [ "$_rid" = hidehub ]; then
+		_ruj=$(self_update_url)
+		[ -n "${_ruj:-}" ] || return 1
+		fetch_json "$_ruj" "$_rout" && return 0
+		return 1
+	fi
+	_ruj=$(prop "$_rd" updateJson)
+	if [ -n "${_ruj:-}" ] && fetch_json "$_ruj" "$_rout"; then return 0; fi
+	_rman="$STATE/upd/_subs_manifest.json"
+	mkdir -p "$STATE/upd" 2>/dev/null
+	[ -s "$_rman" ] || subs_manifest_get "$_rman" >/dev/null 2>&1 || true
+	_rline=$(man_line "$_rman" "$_rid")
+	[ -n "${_rline:-}" ] || return 1
+	man_to_json "$_rline" "$_rout"
+}
+
 ver_newer(){ # $1 新版本，$2 当前版本；新 > 当前 返回 0
 	a=$(printf '%s' "${1#v}" | tr -d ' ')
 	b=$(printf '%s' "${2#v}" | tr -d ' ')
@@ -602,6 +649,8 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
   ud=$STATE/upd
   mkdir -p "$ud" 2>/dev/null; chmod 700 "$STATE" 2>/dev/null
   rm -f "$ud"/*.json 2>/dev/null
+  _man="$ud/_subs_manifest.json"
+  subs_manifest_get "$_man" >/dev/null 2>&1 &
   ids=""
   for d in "$M"/*; do
     { [ -f "$d/module.prop" ] || [ -f "$d/module.prop.hide" ]; } || continue
@@ -622,17 +671,37 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
   # 个别模块第一次没抓到（网络抖动）就补抓一轮，避免整张卡片漏提示
   rtry=""
   for id in $ids; do
+    [ "$id" = hidehub ] && continue
     [ -s "$ud/$id.json" ] || rtry="$rtry $id"
   done
   if [ -n "$rtry" ]; then
     sleep 1
     for id in $rtry; do
-      if [ "$id" = hidehub ]; then url=$(self_update_url); else url=$(prop "$M/$id" updateJson); fi
+      url=$(prop "$M/$id" updateJson)
       [ -n "${url:-}" ] && ( fetch_json "$url" "$ud/$id.json" ) &
     done
-    wait
   fi
   wait
+  # 清单兜底：没有 updateJson 的子模块（手动更新）以及自带更新源抓取失败的，按 subs/manifest.json 检测
+  if [ ! -s "$_man" ]; then
+    subs_manifest_get "$_man" >/dev/null 2>&1 || true
+  fi
+  if [ -s "$_man" ]; then
+    _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_man" 2>/dev/null)
+    for id in $_mlist; do
+      [ "$id" = hidehub ] && continue
+      [ -d "$M/$id" ] || continue
+      case " $ids " in *" $id "*) ;; *) ids="$ids $id" ;; esac
+      _line=$(man_line "$_man" "$id")
+      _mvc=$(man_num "$_line" versionCode)
+      [ -n "${_mvc:-}" ] || continue
+      _curvc=$(json_num "$ud/$id.json" 2>/dev/null || true)
+      [ -n "${_curvc:-}" ] || _curvc=0
+      if [ "$_mvc" -gt "$_curvc" ] 2>/dev/null; then
+        man_to_json "$_line" "$ud/$id.json" 2>/dev/null || true
+      fi
+    done
+  fi
   first=1; fail=0; ups=0
   printf '{"ok":true,"items":['
   for id in $ids; do
@@ -671,16 +740,15 @@ do_update(){ # $1 = 模块 id（后台执行）
   d=$M/$id
   stf=$STATE/upd_task_$id.json
   tmp=$STATE/upd/$id.json
-	if [ "$id" = hidehub ]; then uj=$(self_update_url); else uj=$(prop "$d" updateJson); fi
   mkdir -p "$STATE/upd" 2>/dev/null
   rm -f "$tmp"
   printf '{"running":true,"stage":"check"}\n' >"$stf"
-  if [ -z "${uj:-}" ]; then
-    printf '{"running":false,"ok":false,"err":"no_updatejson"}\n' >"$stf"
-    return 1
-  fi
-  if ! fetch_json "$uj" "$tmp"; then
-    printf '{"running":false,"ok":false,"err":"fetch_failed"}\n' >"$stf"
+  if ! resolve_update_json "$id" "$d" "$tmp"; then
+    if [ "$id" = hidehub ] || [ -n "$(prop "$d" updateJson)" ]; then
+      printf '{"running":false,"ok":false,"err":"fetch_failed"}\n' >"$stf"
+    else
+      printf '{"running":false,"ok":false,"err":"no_updatejson"}\n' >"$stf"
+    fi
     return 1
   fi
   latest=$(json_num "$tmp"); ver=$(json_ver "$tmp")
@@ -781,7 +849,11 @@ cmd_update(){ # $1 = 模块 id
 	if [ "$id" = hidehub ]; then
 		[ -n "$(self_update_url)" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
 	else
-		[ -n "$(prop "$d" updateJson)" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
+		if [ -z "$(prop "$d" updateJson)" ]; then
+			_man="$STATE/upd/_subs_manifest.json"
+			[ -s "$_man" ] || subs_manifest_get "$_man" >/dev/null 2>&1 || true
+			[ -n "$(man_line "$_man" "$id")" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
+		fi
 	fi
   stf=$STATE/upd_task_$id.json
   if [ -f "$stf" ] && grep -q '"running":true' "$stf" 2>/dev/null; then

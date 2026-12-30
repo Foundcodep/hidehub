@@ -1,114 +1,239 @@
 #!/usr/bin/env python3
-"""检测子模块更新源的新版本，下载 ZIP 并同步到 GitHub 仓库 subs/ 目录。
+"""同步子模块包到仓库 subs/ 目录，并生成 subs/manifest.json。
 
-功能：
-  1. 读取 src/lib.sh 里 AIN_SUBS + 每个子模块 module.prop 的 updateJson
-  2. 对比远端 versionCode 与包内版本：只下载有更新的
-  3. 下载到 downloads/subs/（校验 ZIP 完整性）
-  4. 推送到 GitHub 仓库 subs/ 目录（小于 40MB 走 Contents API，更大的走 git push）
+规则：
+  * 有 updateJson 的子模块：查询更新源最新 versionCode，比按 subs/ 现有包（和包内自带版本）新时，
+    下载新包到 subs/；更新源比包内版本旧时保留包内/现有 bundle 版本。
+  * 没有 updateJson 的子模块：把 src/payload/modules/ 里的包复制到 subs/（相当于传到项目目录），
+    后续你手动替换 subs/ 里的 zip 时，下次运行脚本按 zip 内 module.prop 的 versionCode 重新生成清单。
+  * 每次运行生成 subs/manifest.json，供手机面板检测/下载子模块更新。
 
-用法：
-  python3 tools/sync_subs.py            # 检测 + 下载 + 上传
-  python3 tools/sync_subs.py --check    # 只检测，不下载不上传
-环境变量：GITHUB_TOKEN（需要 push 权限），GITHUB_REPO（默认 Foundcodep/hidehub）
+用法（在仓库根目录）：
+  python3 tools/sync_subs.py           # 同步 + 写 manifest
+  python3 tools/sync_subs.py --check   # 只报告，不改动文件
 """
-import argparse, base64, json, os, re, ssl, subprocess, sys, time, urllib.request, urllib.error, zipfile
+import argparse, json, os, re, shutil, ssl, sys, urllib.parse, urllib.request, zipfile
 
-SRC="src"
-SUBS_DIR="src/payload/modules"
-OUT_DIR="downloads/subs"
-TOKEN=os.environ.get("GITHUB_TOKEN","")
-REPO=os.environ.get("GITHUB_REPO","Foundcodep/hidehub")
-ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+UA = "hidehub-sync"
+DEFAULT_BASE = "https://raw.githubusercontent.com/Foundcodep/hidehub/main/subs/"
 
-def modprop(zpath):
-    with zipfile.ZipFile(zpath) as z:
-        d={}
-        for line in z.read("module.prop").decode("utf-8","replace").splitlines():
-            if "=" in line:
-                k,v=line.split("=",1); d[k.strip()]=v.strip()
-        return d
+
+def read_prop(zpath):
+    """读取 zip 里的 module.prop，返回 dict；损坏/缺失返回 None。"""
+    try:
+        with zipfile.ZipFile(zpath) as z:
+            if z.testzip() is not None:
+                return None
+            raw = z.read("module.prop").decode("utf-8", "replace")
+    except Exception:
+        return None
+    d = {}
+    for line in raw.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            d[k.strip()] = v.strip()
+    return d if d.get("id") else None
+
+
+def candidates(url):
+    out = [url]
+    if "github.com" in url or "githubusercontent.com" in url:
+        for pre in ("https://ghproxy.net/", "https://gh-proxy.com/", "https://ghfast.top/"):
+            out.append(pre + url)
+        m = re.match(r"https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(.+)", url)
+        if m:
+            out.append("https://cdn.jsdelivr.net/gh/%s/%s@%s" % m.groups())
+    return out
+
+
+def http_get(url, timeout=30):
+    last = None
+    for u in candidates(url):
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": UA})
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx).read()
+        except Exception as e:  # noqa: BLE001
+            last = e
+    raise last or RuntimeError("download failed")
+
 
 def fetch_json(url):
-    req=urllib.request.Request(url,headers={"User-Agent":"hidehub"})
-    return json.load(urllib.request.urlopen(req,timeout=25,context=ctx))
+    return json.loads(http_get(url, timeout=25).decode("utf-8", "replace"))
 
-def fetch_zip(url,dest):
-    for u in [url,"https://ghproxy.net/"+url,"https://gh-proxy.com/"+url]:
-        try:
-            req=urllib.request.Request(u,headers={"User-Agent":"hidehub"})
-            data=urllib.request.urlopen(req,timeout=300,context=ctx).read()
-            tmp=dest+".part"
-            open(tmp,"wb").write(data)
-            if zipfile.ZipFile(tmp).testzip() is None:
-                os.replace(tmp,dest); return True
-            os.remove(tmp)
-        except Exception as e:
-            print("  fail",u.split("/")[2],str(e)[:60])
-    return False
 
-def gh_api(method,path,body=None,timeout=300):
-    req=urllib.request.Request("https://api.github.com"+path,
-        data=json.dumps(body).encode() if body is not None else None,method=method,
-        headers={"Authorization":"Bearer "+TOKEN,"Accept":"application/vnd.github+json","User-Agent":"hidehub","Content-Type":"application/json"})
-    return json.load(urllib.request.urlopen(req,timeout=timeout))
-
-def gh_upload(path,local):
-    data=open(local,"rb").read()
-    if len(data) > 40*1024*1024:
-        # 大文件走 git push
-        tmp=subprocess.run(["mktemp","-d"],capture_output=True,text=True).stdout.strip()
-        url="https://x-access-token:%s@github.com/%s.git"%(TOKEN,REPO)
-        subprocess.run(["git","clone","-q","--depth","1",url,tmp],check=True)
-        dst=os.path.join(tmp,path); os.makedirs(os.path.dirname(dst),exist_ok=True)
-        import shutil; shutil.copy(local,dst)
-        subprocess.run(["git","-C",tmp,"add",path],check=True)
-        subprocess.run(["git","-C",tmp,"-c","user.name=hidehub-sync","-c","user.email=sync@hidehub","commit","-q","chore: sync "+path] if False else ["git","-C",tmp,"-c","user.name=hidehub-sync","-c","user.email=sync@hidehub","commit","-q","-m","chore: sync "+path],check=True)
-        subprocess.run(["git","-C",tmp,"push","-q","origin","HEAD:main"],check=True)
-        import shutil as sh; sh.rmtree(tmp,ignore_errors=True)
-        return {"pushed":True}
-    body={"message":"chore: sync "+path,"branch":"main","content":base64.b64encode(data).decode()}
+def fetch_zip(url, dest):
     try:
-        r=gh_api("GET","/repos/%s/contents/%s"%(REPO,path),timeout=25)
-        body["sha"]=r["sha"]
-    except urllib.error.HTTPError as e:
-        if e.code!=404: raise
-    return gh_api("PUT","/repos/%s/contents/%s"%(REPO,path),body)
+        data = http_get(url, timeout=300)
+    except Exception as e:  # noqa: BLE001
+        print("  下载失败:", str(e)[:80])
+        return False
+    tmp = dest + ".part"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        with zipfile.ZipFile(tmp) as z:
+            if z.testzip() is not None:
+                raise ValueError("bad zip")
+        os.replace(tmp, dest)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print("  校验失败:", str(e)[:80])
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def vc_of(path):
+    p = read_prop(path) if os.path.isfile(path) else None
+    return int(p.get("versionCode") or 0) if p else -1
+
 
 def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument("--check",action="store_true",help="只检测新版本，不下载不上传")
-    a=ap.parse_args()
-    ids=[]
-    for line in open(SRC+"/lib.sh",encoding="utf-8"):
-        m=re.match(r'^AIN_SUBS="(.+)"',line)
-        if m: ids=m.group(1).split(); break
-    os.makedirs(OUT_DIR,exist_ok=True)
-    for mid in ids:
-        zpath=os.path.join(SUBS_DIR,mid+".zip")
-        if not os.path.isfile(zpath):
-            print(mid,"包内缺失，跳过"); continue
-        mp=modprop(zpath)
-        uj=mp.get("updateJson")
-        if not uj:
-            print(mid,"无更新源（跟随主包）"); continue
-        try: remote=fetch_json(uj)
-        except Exception as e:
-            print(mid,"更新源读取失败",str(e)[:60]); continue
-        rc=int(remote.get("versionCode") or 0)
-        cur=int(mp.get("versionCode") or 0)
-        status="NEW %s (vc %d -> %d)"%(remote.get("version"),cur,rc) if rc>cur else "已是最新"
-        print(mid,":",status)
-        if rc<=cur or a.check: continue
-        dest=os.path.join(OUT_DIR,mid+".zip")
-        if not (os.path.exists(dest) and zipfile.ZipFile(dest).testzip() is None
-                and int(modprop(dest).get("versionCode") or 0)>=rc):
-            if not fetch_zip(remote["zipUrl"],dest):
-                print(mid,"下载失败，保留包内版本"); continue
-        if not TOKEN:
-            print(mid,"已下载到",dest,"（未设 GITHUB_TOKEN，跳过上传）"); continue
-        res=gh_upload("subs/"+mid+".zip",dest)
-        print(mid,"已上传 GitHub subs/",res.get("pushed") and "(git push)" or res["content"]["size"])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--subs-dir", default="subs")
+    ap.add_argument("--src-dir", default="src/payload/modules")
+    ap.add_argument("--base-url", default=DEFAULT_BASE)
+    ap.add_argument("--check", action="store_true", help="只报告，不改动文件")
+    a = ap.parse_args()
 
-if __name__=="__main__":
-    main()
+    if not os.path.isdir(a.src_dir):
+        print("找不到", a.src_dir, "（请在仓库根目录运行）")
+        return 1
+    if not a.check:
+        os.makedirs(a.subs_dir, exist_ok=True)
+
+    entries = {}
+    zips = sorted(f for f in os.listdir(a.src_dir) if f.endswith(".zip"))
+    for fn in zips:
+        bundle = os.path.join(a.src_dir, fn)
+        bprop = read_prop(bundle)
+        if not bprop:
+            print("跳过损坏的包内文件:", fn)
+            continue
+        mid = bprop["id"]
+        bvc = int(bprop.get("versionCode") or 0)
+        target = os.path.join(a.subs_dir, fn)
+        sprop = read_prop(target) if os.path.isfile(target) else None
+        svc = int(sprop.get("versionCode") or 0) if sprop else -1
+        uj = bprop.get("updateJson")
+        remote = None
+        if uj:
+            try:
+                remote = fetch_json(uj)
+            except Exception as e:  # noqa: BLE001
+                print("%s: 更新源读取失败 (%s)" % (mid, str(e)[:60]))
+        rvc = int(remote.get("versionCode") or 0) if remote else 0
+        mes = ""
+        if remote and rvc > max(bvc, svc):
+            mes = "发现新版 %s (vc %d → %d)" % (remote.get("version", "?"), max(bvc, svc), rvc)
+            if not a.check:
+                zurl = remote.get("zipUrl")
+                got = bool(zurl) and fetch_zip(zurl, target)
+                if got:
+                    rp = read_prop(target)
+                    if rp and rp.get("id") == mid:
+                        svc = int(rp.get("versionCode") or 0)
+                        print("%s: %s → 已下载到 %s (vc %d)" % (mid, mes, target, svc))
+                    else:
+                        print("%s: 下载包 id 不符，回退包内版本" % mid)
+                        os.remove(target)
+                        svc = -1
+                if not got or svc < 0:
+                    print("%s: 新包下载失败，使用包内/现有版本" % mid)
+        elif remote and rvc <= max(bvc, svc):
+            mes = "已是最新（更新源 vc %d）" % rvc
+
+        # 没有 updateJson，或 subs 缺包/比包内旧 → 保证 subs 里至少有一份
+        if svc < 0 or svc < bvc:
+            if a.check:
+                print("%s: subs 需更新为包内版本 vc %d" % (mid, bvc))
+                svc = bvc
+            else:
+                shutil.copyfile(bundle, target)
+                svc = bvc
+                if not mes:
+                    mes = "包内版本 vc %d" % bvc
+        if not a.check and not mes:
+            print("%s: 现有 subs vc %d（包内 vc %d）" % (mid, svc, bvc))
+
+        # 确定当前 subs 里最终版本的元数据
+        final_prop = read_prop(os.path.join(a.subs_dir, fn)) if os.path.isfile(os.path.join(a.subs_dir, fn)) else None
+        if a.check and (final_prop is None):
+            final_prop = bprop
+            cur_vc = svc if svc >= 0 else bvc
+        else:
+            cur_vc = int(final_prop.get("versionCode") or 0) if final_prop else bvc
+            final_prop = final_prop or bprop
+        if uj and cur_vc > bvc:
+            source = "remote"
+        elif not uj and cur_vc != bvc:
+            source = "manual"
+        else:
+            source = "bundled"
+        entries[mid] = {
+            "id": mid,
+            "name": final_prop.get("name") or mid,
+            "version": final_prop.get("version") or str(cur_vc),
+            "versionCode": cur_vc,
+            "file": fn,
+            "size": os.path.getsize(os.path.join(a.subs_dir, fn)) if os.path.isfile(os.path.join(a.subs_dir, fn)) else 0,
+            "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(fn),
+            "source": source,
+        }
+
+    # 把 subs/ 里手动的、但不在包内的 zip 也纳入清单
+    if os.path.isdir(a.subs_dir):
+        for fn in sorted(f for f in os.listdir(a.subs_dir) if f.endswith(".zip")):
+            p = read_prop(os.path.join(a.subs_dir, fn))
+            if not p:
+                continue
+            mid = p["id"]
+            if mid in entries:
+                continue
+            entries[mid] = {
+                "id": mid,
+                "name": p.get("name") or mid,
+                "version": p.get("version") or "?",
+                "versionCode": int(p.get("versionCode") or 0),
+                "file": fn,
+                "size": os.path.getsize(os.path.join(a.subs_dir, fn)),
+                "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(fn),
+                "source": "manual",
+            }
+
+    items = [entries[k] for k in sorted(entries)]
+    lines = [
+        "{",
+        '  "version": 1,',
+        '  "base": %s,' % json.dumps(a.base_url, ensure_ascii=False),
+        '  "items": [',
+    ]
+    for i, it in enumerate(items):
+        sep = "," if i < len(items) - 1 else ""
+        lines.append("    " + json.dumps(it, ensure_ascii=False, separators=(",", ":")) + sep)
+    lines += ["  ]", "}"]
+    text = "\n".join(lines) + "\n"
+
+    mpath = os.path.join(a.subs_dir, "manifest.json")
+    if a.check:
+        print("清单预览（%d 项）：" % len(items))
+        for it in items:
+            print("  %-22s vc=%-10s source=%s" % (it["id"], it["versionCode"], it["source"]))
+        return 0
+    old = open(mpath, encoding="utf-8").read() if os.path.isfile(mpath) else ""
+    if old != text:
+        with open(mpath, "w", encoding="utf-8") as f:
+            f.write(text)
+        print("已更新", mpath, "(%d 项)" % len(items))
+    else:
+        print("manifest 无变化")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -3,7 +3,7 @@
 SKIPUNZIP=0
 [ -n "$MODPATH" ] || MODPATH="${0%/*}"
 [ -f "$MODPATH/module.prop" ] || { echo "! module.prop missing"; exit 1; }
-say(){ echo "$*"; }
+say(){ if command -v ui_print >/dev/null 2>&1; then ui_print "$*"; else echo "$*"; fi; }
 V=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 
 say "********************************************"
@@ -11,23 +11,65 @@ say " 一键隐藏 ${V:-v1.0} · 一体化隐藏环境"
 say " Zygisk Next 1.5.4 + SUSFS + FuseHide + HMA + fgetpriority + LSPosed + 充电加速（不含 SB / NoMount）"
 say "********************************************"
 
-# ---------- 1. 安装类型检测：是否全新安装 ----------
-# 全新安装（/data/adb 里没有本模块痕迹）→ 清空 /data/adb 旧残留，从干净环境装起；
-# 覆盖安装 / 在线更新（已有模块目录、待更新目录、状态目录或 update 标志）→ 只覆盖本模块，不清理。
-FRESH=0
+# ---------- 1. 安装方式：音量键选择（全新安装 / 覆盖安装）----------
+# 音量上键 → 全新安装：清空 /data/adb 旧残留（保留 root 管理器运行文件与当前安装目录）
+# 音量下键 → 覆盖安装：只覆盖本模块，保留现有配置与其它模块
+# 不按键 / 无输入设备 / 15 秒超时 → 自动检测（有本模块痕迹则覆盖安装，否则全新安装）
+auto_fresh=1
 if [ -f /data/adb/modules/hidehub/module.prop ] ||
    [ -f /data/adb/modules/hidehub/module.prop.hide ] ||
    [ -f /data/adb/modules_update/hidehub/module.prop ] ||
    [ -d /data/adb/hidehub ] ||
    [ -f "$MODPATH/update" ]; then
+  auto_fresh=0
+fi
+
+_mode=""
+choose_mode(){
+  _ge=""
+  for _c in getevent /system/bin/getevent /system/xbin/getevent /data/adb/ksu/bin/getevent; do
+    command -v "$_c" >/dev/null 2>&1 && _ge="$_c" && break
+  done
+  [ -n "$_ge" ] || return 1
+  _dev=""
+  for _d in /dev/input/event*; do
+    [ -r "$_d" ] && _dev=1 && break
+  done
+  [ -n "$_dev" ] || return 1
+
+  say "----------------------------------------------"
+  say " 请用音量键选择安装方式（15 秒内）"
+  say "   音量上键 ↑ ：全新安装（清空 /data/adb 旧残留）"
+  say "   音量下键 ↓ ：覆盖安装（保留现有配置与数据）"
+  if [ "$auto_fresh" = "1" ]; then
+    say "   不按键/超时 ：自动检测（当前判断：全新安装）"
+  else
+    say "   不按键/超时 ：自动检测（当前判断：覆盖安装）"
+  fi
+  say "----------------------------------------------"
+  _st=$(date +%s)
+  while [ $(( $(date +%s) - _st )) -lt 15 ]; do
+    _ev=$(timeout 2 "$_ge" -qc 1 2>/dev/null)
+    case "$_ev" in
+      *"0001 0073 00000001"*) _mode="fresh"; return 0 ;;      # KEY_VOLUMEUP 按下
+      *"0001 0072 00000001"*) _mode="overwrite"; return 0 ;;  # KEY_VOLUMEDOWN 按下
+    esac
+  done
+  return 1
+}
+choose_mode
+
+if [ "$_mode" = "fresh" ]; then
+  FRESH=1
+elif [ "$_mode" = "overwrite" ]; then
   FRESH=0
 else
-  FRESH=1
+  FRESH="$auto_fresh"
 fi
 if [ "$FRESH" = "1" ]; then
-  say "· 安装检测：全新安装 → 清空 /data/adb 旧残留"
+  say "· 安装方式：全新安装 → 将清空 /data/adb 旧残留"
 else
-  say "· 安装检测：覆盖安装 → 保留 /data/adb 现有内容"
+  say "· 安装方式：覆盖安装 → 保留 /data/adb 现有内容"
 fi
 
 # ---------- 1.5 全新安装才清空 /data/adb 旧残留 ----------
