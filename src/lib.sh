@@ -19,7 +19,7 @@ AIN_TS=$(date +%Y%m%d-%H%M%S)
 AIN_KID_MOD=/data/adb/modules/fuckgetpriority
 AIN_KID_STORE=/data/adb/fuckgetpriority
 
-AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge"
+AIN_SUBS="zygisksu zygisk_lsposed hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -91,6 +91,7 @@ ain_label() {
 		UFCS)            echo "充电加速" ;;
 		dsh-ksu-bridge)  echo "DSH Root Bridge" ;;
 		zygisk_lsposed)  echo "LSPosed" ;;
+		nomount)         echo "NoMount (元模块)" ;;
 		susfs_allinone) echo "LKM SUSFS管理器" ;;
 		rkp_mfr_auto)    echo "RKP Manufacturer Auto-Match" ;;
 		*)               echo "$1" ;;
@@ -365,6 +366,16 @@ ain_install_subs() {
 		ain_echo "  → $ain_name 安装中（本机 $ain_cur → $ain_new）…"
 		if ain_install_zip "$ain_zip"; then
 			ain_echo "  ✓ $ain_name 已安装"
+			if [ "$ain_id" = "nomount" ]; then
+				# 元模块：NoMount 必须保持显示，并指向 /data/adb/metamodule
+				if [ -f "/data/adb/modules/nomount/module.prop.hide" ] && [ ! -f "/data/adb/modules/nomount/module.prop" ]; then
+					mv -f "/data/adb/modules/nomount/module.prop.hide" "/data/adb/modules/nomount/module.prop" 2>/dev/null
+				fi
+				if [ -d /data/adb/modules/nomount ]; then
+					ln -sfn /data/adb/modules/nomount /data/adb/metamodule 2>/dev/null
+					ain_echo "  ✓ 已启用为元模块（/data/adb/metamodule）"
+				fi
+			fi
 		else
 			ain_echo "  ✗ $ain_name 安装失败"
 			AIN_FAILED="$AIN_FAILED $ain_id"

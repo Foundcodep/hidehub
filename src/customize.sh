@@ -8,7 +8,7 @@ V=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 
 say "********************************************"
 say " 一键隐藏 ${V:-v1.0} · 一体化隐藏环境"
-say " Zygisk Next 1.5.4 + SUSFS + FuseHide + HMA + fgetpriority + LSPosed + 充电加速（不含 SB / NoMount）"
+say " Zygisk Next + LSPosed + SUSFS + FuseHide + HMA + fgetpriority + 充电加速 + NoMount 元模块（最后安装）"
 say "********************************************"
 
 # ---------- 1. 安装方式：音量键选择（全新安装 / 覆盖安装）----------
@@ -222,6 +222,10 @@ if [ -f "$_nmd/module.prop.hide" ] && [ ! -f "$_nmd/module.prop" ]; then
   mv -f "$_nmd/module.prop.hide" "$_nmd/module.prop" 2>/dev/null
 fi
 rm -f /data/adb/hidehub/hidden.nomount 2>/dev/null
+if [ -d "$_nmd" ]; then
+  ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
+  say "· NoMount 元模块已就位（/data/adb/metamodule → $_nmd）"
+fi
 
 # RKP 配置（模块未装时仅留空配置）
 _rc=/data/adb/rkp_mfr_auto.conf

@@ -454,7 +454,7 @@ cmd_status(){
   # 附带模块缺失时，后台自动从 GitHub subs 清单下载并补装（下次刷新面板即可看到）
   if [ -d "$MODDIR/payload" ] && [ ! -f "$STATE/.installing" ]; then
     mkdir -p "$STATE/subs" 2>/dev/null
-    for pid in zygisksu hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge; do
+    for pid in zygisksu zygisk_lsposed hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge nomount; do
       [ -d "$M/$pid" ] && continue
       _azip="$STATE/subs/$pid.zip"
       if [ ! -f "$_azip" ]; then
@@ -463,6 +463,9 @@ cmd_status(){
       : > "$STATE/.installing"
       K=/data/adb/ksud
       ( /system/bin/env -i PATH=/system/bin:/system/xbin HOME=/data/local/tmp TMPDIR=/data/local/tmp "$K" module install "$_azip" >/dev/null 2>&1
+        if [ "$pid" = "nomount" ] && [ -d "$M/nomount" ]; then
+          ln -sfn "$M/nomount" /data/adb/metamodule 2>/dev/null
+        fi
         rm -f "$STATE/.installing"
         log "auto-install $pid" ) &
       break
