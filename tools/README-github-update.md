@@ -11,7 +11,7 @@
    updateJson=https://github.com/Foundcodep/hidehub/releases/latest/download/update.json
    ```
 
-3. 把本目录的 `github-release.yml` 复制到仓库的 `.github/workflows/release.yml`，连同 `tools/` 一起提交。
+3. 确认 `.github/workflows/release.yml` 与 `.github/workflows/sync-subs.yml` 存在，连同 `tools/` 一起提交。
 
 ## 二、以后每次发版
 
