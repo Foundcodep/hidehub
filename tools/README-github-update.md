@@ -4,11 +4,11 @@
 
 ## 一、首次准备（只需一次）
 
-1. 新建 GitHub 仓库，例如 `YOUR_NAME/hidehub`。
+1. 新建 GitHub 仓库，例如 `Foundcodep/hidehub`。
 2. 在 `src/module.prop` 末尾加一行，指向最新 Release 里的 `update.json`：
 
    ```
-   updateJson=https://github.com/YOUR_NAME/hidehub/releases/latest/download/update.json
+   updateJson=https://github.com/Foundcodep/hidehub/releases/latest/download/update.json
    ```
 
 3. 把本目录的 `github-release.yml` 复制到仓库的 `.github/workflows/release.yml`，连同 `tools/` 一起提交。
@@ -33,7 +33,7 @@
 
 ```bash
 python3 tools/build_zip.py --src src --out "hidehub-v1.33.zip"
-python3 tools/make_github_update.py --repo YOUR_NAME/hidehub --tag v1.33 \
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
     --zip "hidehub-v1.33.zip" --out update.json
 ```
 
