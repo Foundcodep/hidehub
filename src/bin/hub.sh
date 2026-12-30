@@ -864,8 +864,18 @@ do_update(){ # $1 = 模块 id（后台执行）
     printf '{"running":false,"ok":false,"err":"no_zipurl"}\n' >"$stf"
     return 1
   fi
-  dir=/sdcard/Download/hidehub_updates
+  _upd_base=/data/local/tmp/hidehub_updates
+  dir="$_upd_base/$id-$$"
   mkdir -p "$dir" 2>/dev/null
+  if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then
+    printf '{"running":false,"ok":false,"err":"temp_unavailable","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
+    return 1
+  fi
+  _upd_cleanup(){ rm -rf "$dir" 2>/dev/null; rmdir "$_upd_base" 2>/dev/null; }
+  trap '_upd_cleanup' 0
+  trap '_upd_cleanup; exit 129' HUP
+  trap '_upd_cleanup; exit 130' INT
+  trap '_upd_cleanup; exit 143' TERM
   dest=$dir/$id-$latest.zip
   zparts=$(sed -n 's/.*"parts"[ ]*:[ ]*\[\([^]]*\)\].*/\1/p' "$tmp" | head -1 | sed 's/[",]/ /g; s/  */ /g; s/^ //; s/ $//')
   zsize=$(sed -n 's/.*"size"[ ]*:[ ]*\([0-9][0-9]*\).*/\1/p' "$tmp" | head -1)
@@ -967,8 +977,8 @@ do_update(){ # $1 = 模块 id（后台执行）
     _inst_cmd="/data/adb/apd module install"
   fi
   if [ -z "$_inst_cmd" ]; then
-    printf '{"running":false,"ok":false,"err":"no_installer","ver":"%s","latest":%s,"path":"%s"}\n' \
-      "$(json_esc "$ver")" "$latest" "$dest" >"$stf"
+    printf '{"running":false,"ok":false,"err":"no_installer","ver":"%s","latest":%s}\n' \
+      "$(json_esc "$ver")" "$latest" >"$stf"
     return 1
   fi
 
@@ -1022,12 +1032,12 @@ do_update(){ # $1 = 模块 id（后台执行）
         mv -f "$_akd/module.prop" "$_akd/module.prop.hide" 2>/dev/null
       fi
     fi
-    printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true,"log":"%s"}\n' \
-      "$(json_esc "$ver")" "$latest" "$dest" "$_tail" >"$stf"
+    printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"reboot":true,"log":"%s"}\n' \
+      "$(json_esc "$ver")" "$latest" "$_tail" >"$stf"
     log "update-installed $id $ver"
   else
-    printf '{"running":false,"ok":false,"err":"install_failed","rc":%s,"ver":"%s","latest":%s,"path":"%s","log":"%s"}\n' \
-      "$_rc" "$(json_esc "$ver")" "$latest" "$dest" "$_tail" >"$stf"
+    printf '{"running":false,"ok":false,"err":"install_failed","rc":%s,"ver":"%s","latest":%s,"log":"%s"}\n' \
+      "$_rc" "$(json_esc "$ver")" "$latest" "$_tail" >"$stf"
     return 1
   fi
 }
