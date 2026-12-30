@@ -1,0 +1,28 @@
+# 用法：把本文件放到仓库的 .github/workflows/release.yml
+# 推送形如 v1.35 的 tag 时，自动合并 subs/ 最新子模块、打包 zip、生成 update.json 并创建 Release。
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build module zip
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          python3 tools/build_zip.py --src src --out "hidehub-v${VER}.zip"
+      - name: Generate update.json
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          python3 tools/make_github_update.py --repo "${GITHUB_REPOSITORY}" --tag "${GITHUB_REF_NAME}" \
+            --zip "hidehub-v${VER}.zip" --out update.json
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            hidehub-${{ github.ref_name }}.zip
+            update.json

@@ -543,28 +543,26 @@ http_fetch(){ # $1=url $2=out $3=超时秒
   $_w -q -T "$_t" -O "$_o" "$_u" >/dev/null 2>&1
 }
 # 抓取 updateJson：GitHub 直连失败时走镜像
-fetch_json(){ # $1 url, $2 out；GitHub 直连失败时依次走镜像（含 jsDelivr）
+fetch_json(){ # $1 url, $2 out；默认直连；subs.conf mirror=1 时直连失败才走镜像
   u=$1; o=$2
   ts=$(date +%s)
+  _mir=$(subs_conf mirror 2>/dev/null)
   qsep(){ case "$1" in *\?*) printf '&' ;; *) printf '?' ;; esac; }
   try(){ [ -s "$o" ] && return 0; rm -f "$o"; http_fetch "$1$(qsep "$1")t=$ts" "$o" 10 && [ -s "$o" ]; }
+  try "$u" && return 0
+  [ "$_mir" = "1" ] || return 1
   case "$u" in
     https://raw.githubusercontent.com/*)
-      # raw 直连有 CDN 延迟：先镜像后直连
+      jd=$(printf '%s' "$u" | sed -n 's#^https://raw\.githubusercontent\.com/\([^/]*\)/\([^/]*\)/\(.*\)$#https://cdn.jsdelivr.net/gh/\1/\2@\3#p')
+      [ -n "$jd" ] && try "$jd" && return 0
       for pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
         try "${pre}$u" && return 0
       done
-      jd=$(printf '%s' "$u" | sed -n 's#^https://raw\.githubusercontent\.com/\([^/]*\)/\([^/]*\)/\(.*\)$#https://cdn.jsdelivr.net/gh/\1/\2@\3#p')
-      [ -n "$jd" ] && try "$jd" && return 0
-      try "$u" && return 0
       ;;
     *githubusercontent.com*|*github.com*)
-      for pre in "" "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+      for pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
         try "${pre}$u" && return 0
       done
-      ;;
-    *)
-      try "$u" && return 0
       ;;
   esac
   return 1
@@ -638,7 +636,10 @@ subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
 	[ -n "$_du" ] || return 1
 	mkdir -p "${_dout%/*}" 2>/dev/null
 	_dtmp="${_dout}.part.$$"
-	for _dp in "" "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+	_dmir=$(subs_conf mirror 2>/dev/null)
+	_dlist=""
+	[ "$_dmir" = "1" ] && _dlist="https://ghproxy.net/ https://gh-proxy.com/ https://ghfast.top/"
+	for _dp in "" $_dlist; do
 		case "$_dp" in
 			"") _du2="$_du" ;;
 			*) case "$_du" in *github.com*|*githubusercontent.com*) _du2="$_dp$_du" ;; *) continue ;; esac ;;
@@ -855,9 +856,9 @@ do_update(){ # $1 = 模块 id（后台执行）
   }
 
   ok_dl=0
-  # 先直连（一般最快），失败再依次走镜像
+  # 先直连；仅当 subs.conf mirror=1 且直连失败时才走镜像
   dl_try "" && ok_dl=1
-  if [ "$ok_dl" != 1 ]; then
+  if [ "$ok_dl" != 1 ] && [ "$(subs_conf mirror 2>/dev/null)" = "1" ]; then
     case "$zurl" in
       *github.com*|*githubusercontent.com*) mlist="https://ghproxy.net/ https://gh-proxy.com/ https://ghfast.top/ " ;;
       *) mlist="" ;;

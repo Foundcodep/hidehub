@@ -1,7 +1,7 @@
 id=hidehub
 name=一键隐藏
-version=1.40
-versionCode=140
+version=1.41
+versionCode=141
 author=hidehub
 description=一键隐藏模块由面板统一管理，全自动配置，显示状态、启用/停用/卸载、卡片式打开，支持在面板里编辑并重新应用全部配置；子模块安装时从 GitHub 在线拉取（含 LSPosed，最后安装 NoMount 元模块）；适配多种管理器，自动检测更新，刷入即可完美环境
 updateJson=https://github.com/Foundcodep/hidehub/releases/latest/download/update.json

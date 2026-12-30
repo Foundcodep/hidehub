@@ -131,7 +131,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
    - 读取 `subs/` 里每个 zip 的 `module.prop`：有 `updateJson` 的查上游，登记在 `tools/sync_subs.py` `RELEASE_SOURCES` 的读 GitHub Release，有新版就下载并校验 ZIP 与 `id`，然后重写 `subs/manifest.json` 并提交回 `main`。
 2. **手机安装 / 面板「执行」**
    - `lib.sh` 拉 `subs/manifest.json`，比本地缓存新就下载；下载后再用 zip 自带 `updateJson` 直查一次上游（`ain_refresh_sub_direct`），有更新立刻替换。
-   - GitHub 链接全部**镜像优先**：`ghproxy.net` → `gh-proxy.com` → `ghfast.top` → `jsDelivr` → 直连，避开 `raw.githubusercontent.com` 的 CDN 缓存延迟。
+   - 下载**直连优先**，默认不走任何镜像加速（手机有代理/能直连 GitHub 时最快）。只直连失败，且 `src/payload/config/subs.conf` 里 `mirror=1` 时，才回退 `jsDelivr` / `ghproxy.net` / `gh-proxy.com` / `ghfast.top`。
    - 下载校验 ZIP 完整性与 `module.prop` 的 `id`。
 3. **面板检测更新**
    - 先查模块自带 `updateJson`，再用 `subs/manifest.json` 兜底；同版本跳过；有更新可一键下载安装。
@@ -140,7 +140,9 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 ---
 
-## 更新源
+## 更新源与下载通道
+
+- 子模块/清单下载默认**直连 GitHub**；镜像加速由 `src/payload/config/subs.conf` 的 `mirror` 控制：`0`（默认）=只直连，`1`=直连失败后回退镜像（jsDelivr / ghproxy / gh-proxy / ghfast）。
 
 - 主包更新走 `src/module.prop` 的 `updateJson`：
 

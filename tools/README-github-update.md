@@ -53,8 +53,8 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
    - `lib.sh` 的 `ain_install_subs` 先拉 `subs/manifest.json`，版本号比本地缓存新就下载。
    - 下载后还会用 zip 内自带的 `updateJson` **直查一次上游**（`ain_refresh_sub_direct`），
      有更新的版本立即下载替换——即使定时任务还没跑到，安装时也是最新版。
-   - 所有下载走镜像优先：ghproxy → gh-proxy → ghfast → jsDelivr → 直连，
-     避开 `raw.githubusercontent.com` 的 CDN 缓存延迟。
+   - 默认**直连** GitHub（有代理时最快）；`subs.conf` 里 `mirror=1` 时，直连失败才回退
+     ghproxy → gh-proxy → ghfast → jsDelivr 镜像。
    - 下载包会校验 ZIP 完整性和 `module.prop` 里的 `id`，避免坏包。
 
 3. **面板检测更新**

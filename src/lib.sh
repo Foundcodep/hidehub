@@ -212,24 +212,28 @@ ain_http_get() { # $1=url $2=out $3=超时秒
 	return 1
 }
 
-ain_url_candidates() { # 输出 url 及其 GitHub 镜像
+ain_url_candidates() { # 输出下载候选：默认只直连；subs.conf mirror=1 时才在直连后追加镜像
+	_mirror=$(ain_subs_conf mirror 2>/dev/null)
 	case "$1" in
 		https://raw.githubusercontent.com/*)
-			# raw.githubusercontent 的 CDN 缓存会有延迟：先走镜像（刷新快），最后才直连
-			for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-				printf '%s%s\n' "$_pre" "$1"
-			done
-			_rest=${1#https://raw.githubusercontent.com/}
-			_usr=${_rest%%/*}; _rest=${_rest#*/}
-			_rep=${_rest%%/*}; _rest=${_rest#*/}
-			printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_usr" "$_rep" "$_rest"
 			printf '%s\n' "$1"
+			if [ "$_mirror" = "1" ]; then
+				_rest=${1#https://raw.githubusercontent.com/}
+				_usr=${_rest%%/*}; _rest=${_rest#*/}
+				_rep=${_rest%%/*}; _rest=${_rest#*/}
+				printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_usr" "$_rep" "$_rest"
+				for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+					printf '%s%s\n' "$_pre" "$1"
+				done
+			fi
 			;;
 		*githubusercontent.com*|*github.com*)
 			printf '%s\n' "$1"
-			for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
-				printf '%s%s\n' "$_pre" "$1"
-			done
+			if [ "$_mirror" = "1" ]; then
+				for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+					printf '%s%s\n' "$_pre" "$1"
+				done
+			fi
 			;;
 		*)
 			printf '%s\n' "$1"
