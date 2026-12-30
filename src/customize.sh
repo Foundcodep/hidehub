@@ -11,16 +11,36 @@ say " 一键隐藏 ${V:-v1.0} · 一体化隐藏环境"
 say " Zygisk Next 1.5.4 + SUSFS + FuseHide + HMA + fgetpriority + LSPosed + 充电加速（不含 SB / NoMount）"
 say "********************************************"
 
-# ---------- 1.5 清空 /data/adb 旧残留 ----------
-# 刷入时清空 /data/adb 下的旧模块、旧配置与残留文件；
+# ---------- 1. 安装类型检测：是否全新安装 ----------
+# 全新安装（/data/adb 里没有本模块痕迹）→ 清空 /data/adb 旧残留，从干净环境装起；
+# 覆盖安装 / 在线更新（已有模块目录、待更新目录、状态目录或 update 标志）→ 只覆盖本模块，不清理。
+FRESH=0
+if [ -f /data/adb/modules/hidehub/module.prop ] ||
+   [ -f /data/adb/modules/hidehub/module.prop.hide ] ||
+   [ -f /data/adb/modules_update/hidehub/module.prop ] ||
+   [ -d /data/adb/hidehub ] ||
+   [ -f "$MODPATH/update" ]; then
+  FRESH=0
+else
+  FRESH=1
+fi
+if [ "$FRESH" = "1" ]; then
+  say "· 安装检测：全新安装 → 清空 /data/adb 旧残留"
+else
+  say "· 安装检测：覆盖安装 → 保留 /data/adb 现有内容"
+fi
+
+# ---------- 1.5 全新安装才清空 /data/adb 旧残留 ----------
 # 保留 root 管理器运行文件、DSH Root Bridge 状态目录（删掉会中断当前 root 会话）和当前安装目录。
 _mp_orig="$MODPATH"
 _clean_stage="/data/local/tmp/.hidehub_stage.$$"
 _do_clean=0
-rm -rf "$_clean_stage" 2>/dev/null
-mkdir -p "$_clean_stage/pkg" 2>/dev/null
-if cp -af "$_mp_orig"/. "$_clean_stage/pkg"/ 2>/dev/null && [ -f "$_clean_stage/pkg/module.prop" ]; then
-  _do_clean=1
+if [ "$FRESH" = "1" ]; then
+  rm -rf "$_clean_stage" 2>/dev/null
+  mkdir -p "$_clean_stage/pkg" 2>/dev/null
+  if cp -af "$_mp_orig"/. "$_clean_stage/pkg"/ 2>/dev/null && [ -f "$_clean_stage/pkg/module.prop" ]; then
+    _do_clean=1
+  fi
 fi
 if [ "$_do_clean" = "1" ]; then
   _keep=""
@@ -44,7 +64,7 @@ if [ "$_do_clean" = "1" ]; then
     say "! 清空后恢复安装目录失败，停止安装"
     exit 1
   fi
-else
+elif [ "$FRESH" = "1" ]; then
   rm -rf "$_clean_stage" 2>/dev/null
   say "! 暂存安装包失败，跳过 /data/adb 清理"
 fi
@@ -177,6 +197,11 @@ fi
 
 mkdir -p /data/adb/hidehub 2>/dev/null
 : > /data/adb/hidehub/clean_tmp_once 2>/dev/null
+if [ "$FRESH" = "1" ]; then
+  printf 'fresh\n' > /data/adb/hidehub/install_type 2>/dev/null
+else
+  printf 'overwrite\n' > /data/adb/hidehub/install_type 2>/dev/null
+fi
 
 chmod 0755 "$MODPATH"/*.sh "$MODPATH/bin"/* "$MODPATH/payload"/*.sh 2>/dev/null
 
