@@ -4,8 +4,8 @@ name: sync-subs
 
 on:
   schedule:
-    # 每 6 小时跑一次（UTC 时间）
-    - cron: "17 */6 * * *"
+    # 每小时跑一次（UTC 时间第 17 分钟）
+    - cron: "17 * * * *"
   workflow_dispatch:
   push:
     paths:

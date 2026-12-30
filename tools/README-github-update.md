@@ -39,21 +39,35 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
 
 然后把 `hidehub-v1.33.zip` 和 `update.json` 上传到同一个 GitHub Release（tag 与 `--tag` 一致）。
 
-## 四、子模块更新
+## 四、子模块如何保持最新
 
-- 有 `updateJson` 的子模块（Zygisk Next、LKM SUSFS 管理器、fgetpriority-next、DSH Root Bridge、LSPosed）由面板「更新」统一检测，可一键下载刷入。
-- 没有 `updateJson` 的子模块（HMA-OSS UID、FuseHide、SUSFS Guard、UFCS）沿用包内版本，需要我把新版打进一键隐藏包，或手动在管理器里刷入。
+子模块包不再打进主包，统一放在仓库 `subs/` 目录，由下面三层保证安装和检测时拿到最新：
 
-## 五、子模块包同步到 GitHub
+1. **GitHub Actions 定时同步**（`.github/workflows/sync-subs.yml`）
+   - 每小时第 17 分钟自动运行（`cron: "17 * * * *"`）。
+   - 读取每个子模块 `module.prop` 里的 `updateJson`，发现新版就下载到 `subs/`，重新生成
+     `subs/manifest.json` 并自动提交回 `main`。
+   - 也可以在 Actions 页面手动点「Run workflow」立即跑一次。
 
-仓库的 `subs/` 目录存放全部子模块的最新包（当前：Zygisk Next、LKM SUSFS 管理器、FuseHide、DSH Root Bridge、fgetpriority-next）。
+2. **手机安装 / 面板「执行」时**
+   - `lib.sh` 的 `ain_install_subs` 先拉 `subs/manifest.json`，版本号比本地缓存新就下载。
+   - 下载后还会用 zip 内自带的 `updateJson` **直查一次上游**（`ain_refresh_sub_direct`），
+     有更新的版本立即下载替换——即使定时任务还没跑到，安装时也是最新版。
+   - 所有下载走镜像优先：ghproxy → gh-proxy → ghfast → jsDelivr → 直连，
+     避开 `raw.githubusercontent.com` 的 CDN 缓存延迟。
+   - 下载包会校验 ZIP 完整性和 `module.prop` 里的 `id`，避免坏包。
 
-- 以后子模块出新版时，在本机执行：
+3. **面板检测更新**
+   - 顶部「更新」胶囊调用 `hub.sh updates`：先查每个模块自带的 `updateJson`，
+     再用 `subs/manifest.json` 兜底，发现可更新项后点卡片即可下载并刷入（`ksud module install`）。
 
-  ```bash
-  export GITHUB_TOKEN=你的token
-  python3 tools/sync_subs.py            # 检测新版本 → 下载 → 上传到 subs/
-  python3 tools/sync_subs.py --check    # 只看检测结果，不下载不上传
-  ```
+**没有 `updateJson` 的模块**（HMA-OSS UID、SUSFS Guard、充电加速）无法自动查询上游：
 
-- 无更新源的子模块（HMA-OSS UID、SUSFS Guard、充电加速）不会自动同步，出新版时手动替换 `src/payload/modules/` 里对应的 zip 再发一版主包。
+- 更新方式：把新版 zip 发到 `subs/` 目录，文件名与现有文件一致
+  （`hma_oss_zygisk.zip` / `susfs_guard_lkm.zip` / `UFCS.zip`），提交后
+  `.github/workflows/sync-subs.yml` 的 `push` 触发会重新生成 `manifest.json`；
+  手机面板检测或安装时就会拿到新版本。
+- LSPosed 上游 `update.json` 的 `zipUrl` 不是可直接下载的 zip，自动更新会失败并保留
+  `subs/zygisk_lsposed.zip` 现有包；出新版时手动替换这个文件即可。
+- NoMount 元模块（`subs/nomount.zip`）自带更新源，会随定时任务自动同步；安装时排在最后，
+  装完自动建 `/data/adb/metamodule` 软链并保持模块可见。

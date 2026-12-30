@@ -297,6 +297,44 @@ ain_dl_sub() { # $1=id $2=目标文件
 	return 0
 }
 
+ain_json_num() { # $1=json 文件
+	sed -n 's/.*"versionCode"[^0-9]*\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null | head -1
+}
+ain_json_str() { # $1=json 文件 $2=字段名
+	sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -1
+}
+
+ain_refresh_sub_direct() { # $1=id $2=缓存 zip；按模块自带 updateJson 直查最新版，有更新就下载替换
+	_rdid=$1; _rdcache=$2
+	[ -f "$_rdcache" ] || return 1
+	_rdjson=$(ain_uz -p "$_rdcache" module.prop 2>/dev/null | sed -n 's/^updateJson=//p' | head -1 | tr -d '\r ')
+	[ -n "$_rdjson" ] || return 1
+	_rdcur=$(ain_payload_ver "$_rdcache")
+	case "$_rdcur" in ''|*[!0-9]*) _rdcur=0 ;; esac
+	_rdjf="${_rdcache}.updjson.$$"
+	_rdcands=$(ain_url_candidates "$_rdjson")
+	if ! ain_get_url "$_rdjf" 15 $_rdcands; then rm -f "$_rdjf"; return 1; fi
+	_rdnew=$(ain_json_num "$_rdjf")
+	_rdurl=$(ain_json_str "$_rdjf" zipUrl)
+	rm -f "$_rdjf"
+	case "$_rdnew" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_rdnew" -gt "$_rdcur" ] 2>/dev/null || return 1
+	[ -n "$_rdurl" ] || return 1
+	_rdtmp="${_rdcache}.direct.$$"
+	_rdsc=$(ain_url_candidates "$_rdurl")
+	if ! ain_get_url "$_rdtmp" 300 $_rdsc; then rm -f "$_rdtmp"; return 1; fi
+	if ! ain_zip_ok "$_rdtmp"; then rm -f "$_rdtmp"; return 1; fi
+	_rdpid=$(ain_uz -p "$_rdtmp" module.prop 2>/dev/null | sed -n 's/^id=//p' | head -1 | tr -d '\r ')
+	_rdvc2=$(ain_payload_ver "$_rdtmp")
+	case "$_rdvc2" in ''|*[!0-9]*) _rdvc2=0 ;; esac
+	if [ "$_rdpid" != "$_rdid" ] || [ "$_rdvc2" -lt "$_rdnew" ] 2>/dev/null; then
+		rm -f "$_rdtmp"
+		return 1
+	fi
+	mv -f "$_rdtmp" "$_rdcache"
+	return 0
+}
+
 ain_get_sub_zip() { # $1=id；结果放 AIN_SUB_ZIP
 	_sgid=$1
 	AIN_SUB_ZIP=""
@@ -319,11 +357,14 @@ ain_get_sub_zip() { # $1=id；结果放 AIN_SUB_ZIP
 			fi
 		fi
 		if ain_dl_sub "$_sgid" "$_scache"; then
+			ain_refresh_sub_direct "$_sgid" "$_scache" >/dev/null 2>&1 || true
 			AIN_SUB_ZIP="$_scache"
 			return 0
 		fi
 	fi
 	if [ "$_have" = "1" ]; then
+		# 直查模块自带更新源：即使仓库定时任务还没同步，也能拿到最新版
+		ain_refresh_sub_direct "$_sgid" "$_scache" >/dev/null 2>&1 || true
 		AIN_SUB_ZIP="$_scache"
 		return 0
 	fi
