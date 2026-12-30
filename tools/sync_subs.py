@@ -39,6 +39,7 @@ SUBS_ORDER = [
     "fgetpriority-next",
     "UFCS",
     "dsh-ksu-bridge",
+    "ADK_MVP",
     "SingBox_For_Magisk",
     "nomount",
 ]

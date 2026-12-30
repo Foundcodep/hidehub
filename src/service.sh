@@ -16,14 +16,14 @@ if [ -d "$_nmd" ]; then
 fi
 rm -f "$STATE/hidden.nomount" 2>/dev/null
 echo "svc $(date +%H:%M:%S) start" >>"$LOG"
-for id in zygisk_fusehide hma_oss_zygisk zygisksu susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge; do
+for id in zygisk_fusehide hma_oss_zygisk zygisksu susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk ADK_MVP dsh-ksu-bridge; do
   d=$M/$id
   [ -d "$d" ] || continue
   if [ ! -f "$STATE/hidden.$id" ] && [ ! -f "$d/module.prop.hide" ]; then continue; fi
   if [ -e "$d/disable" ]; then echo "svc $id disabled" >>"$LOG"; rm -f "$STATE/hidden.$id"; continue; fi
   if [ -f "$d/service.sh" ]; then
     # 充电加速的 service.sh 会 exec 常驻二进制，必须放到后台，不能阻塞后续模块
-    if [ "$id" = "UFCS" ] || [ "$id" = "SingBox_For_Magisk" ] || [ "$id" = "dsh-ksu-bridge" ]; then
+    if [ "$id" = "UFCS" ] || [ "$id" = "SingBox_For_Magisk" ] || [ "$id" = "dsh-ksu-bridge" ] || [ "$id" = "ADK_MVP" ]; then
       ( export MODDIR="$d" BOOTMODE=true; cd "$d" 2>/dev/null; sh "$d/service.sh" ) >/dev/null 2>&1 &
       echo "svc $id script started (bg)" >>"$LOG"
     else
@@ -46,12 +46,12 @@ done
 
 (
   sleep 5
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk ADK_MVP dsh-ksu-bridge; do
     _d=$M/$_id
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
   sleep 15
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk ADK_MVP dsh-ksu-bridge; do
     _d=$M/$_id
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done

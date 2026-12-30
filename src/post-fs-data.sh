@@ -50,7 +50,7 @@ if [ -d "$_nmd" ]; then
   echo "pf nomount hidden (metamodule symlink kept)" >>"$LOG"
 fi
 rm -f "$STATE/hidden.nomount" 2>/dev/null
-for id in zygisk_fusehide hma_oss_zygisk susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed SingBox_For_Magisk dsh-ksu-bridge; do
+for id in zygisk_fusehide hma_oss_zygisk susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed SingBox_For_Magisk ADK_MVP dsh-ksu-bridge; do
   d=$M/$id
   [ -d "$d" ] || continue
   [ -f "$d/module.prop.hide" ] || continue

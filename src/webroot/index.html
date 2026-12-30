@@ -298,8 +298,8 @@ window.addEventListener("load", _e2e);
 setTimeout(_e2e, 400);
 setTimeout(_e2e, 1200);
 var HUB = "/data/adb/modules/hidehub/bin/hub.sh";
-var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","SingBox_For_Magisk"];
-var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"],SingBox_For_Magisk:["秘","u"]};
+var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","SingBox_For_Magisk"];
+var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"],ADK_MVP:["去","u"],SingBox_For_Magisk:["秘","u"]};
 var S = {data:null,busy:false,upd:null,updState:"idle",updAt:0,updErr:"",subs:null};
 var _updStage = {};
 var _updMark = {};
@@ -569,7 +569,7 @@ function devChip(){
   return '<span class="chip devchip">USB调试 <span class="sw'+(on?" on":"")+'" data-dev></span></span>';
 }
 var _subsAt = 0, _subsLoading = false;
-var SUB_ORDER = ["zygisksu","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","fgetpriority-next","UFCS","dsh-ksu-bridge","SingBox_For_Magisk","nomount"];
+var SUB_ORDER = ["zygisksu","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","SingBox_For_Magisk","nomount"];
 function subsSort(items){
   if(!items) return items;
   return items.slice().sort(function(a,b){

@@ -15,7 +15,7 @@ AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/last-run.log
 AIN_TS=$(date +%Y%m%d-%H%M%S)
 
-AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge SingBox_For_Magisk nomount"
+AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge ADK_MVP SingBox_For_Magisk nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -85,6 +85,7 @@ ain_label() {
 		fgetpriority-next) echo "fgetpriority-next" ;;
 		UFCS)            echo "充电加速" ;;
 		dsh-ksu-bridge)  echo "DSH Root Bridge" ;;
+		ADK_MVP)         echo "Ad Regulator MVP（去广告）" ;;
 		SingBox_For_Magisk) echo "A神奇的秘密" ;;
 		zygisk_lsposed)  echo "LSPosed" ;;
 		nomount)         echo "NoMount (元模块)" ;;
@@ -428,6 +429,14 @@ ain_install_subs() {
 					[ -f "$_dsbd/module.prop.bak" ] || cp -f "$_dsbd/module.prop" "$_dsbd/module.prop.bak" 2>/dev/null
 					mv -f "$_dsbd/module.prop" "$_dsbd/module.prop.hide" 2>/dev/null
 					ain_echo "  ✓ 已从管理器列表隐藏（服务由 hidehub 开机接管）"
+				fi
+			fi
+			if [ "$ain_id" = "ADK_MVP" ]; then
+				_akd="/data/adb/modules/ADK_MVP"
+				if [ -f "$_akd/module.prop" ]; then
+					[ -f "$_akd/module.prop.bak" ] || cp -f "$_akd/module.prop" "$_akd/module.prop.bak" 2>/dev/null
+					mv -f "$_akd/module.prop" "$_akd/module.prop.hide" 2>/dev/null
+					ain_echo "  ✓ 已从管理器列表隐藏（保留面板卡片与 WebUI）"
 				fi
 			fi
 		else
