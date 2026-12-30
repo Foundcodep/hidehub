@@ -2,8 +2,8 @@
 
 KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge 和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.44**（versionCode 144）
-- 主包体积：约 **2 MB**（子模块不再打包进主包，刷入/更新时从本仓库 `subs/` 在线拉取；LSPosed 需手动刷入）
+- 当前版本：**1.45**（versionCode 145）
+- 主包体积：约 **2 MB**（只装面板与配置；子模块在面板「子模块」区按需下载安装，LSPosed 需手动刷入）
 - 更新源：`https://github.com/Foundcodep/hidehub/releases/latest/download/update.json`
 - 最低要求：Android 10 (API 29)+，arm64 设备
 
@@ -13,9 +13,9 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 - **一个面板**：WebUI 里用卡片展示每个子模块的状态（启用/停用、App 是否安装、隐藏规则条数、Zygisk 是否运行、是否待重启），可打开模块自己的界面或 App、开关模块、执行 `action.sh`、卸载。
 - **全部配置页**：在面板里直接编辑并重新应用全部配置——Zygisk Next、SUSFS 管理器、内核特性、Kill UID 包名、FuseHide 包名、管理器识别、HMA 规则重载、GitHub 下载加速。
-- **GitHub 下载加速器（可选 + 测速）**：面板「全部配置 → GitHub 下载加速」里可以先测速（依次下载约 1MB 测试文件比较耗时），再手动选用直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr 之一。选定后写入 `subs.conf` 的 `mirror_prefix`，之后面板检测更新、下载更新包、刷入时拉取子模块都会优先走它，失败再回退直连。默认留空 = 纯直连（手机有代理时推荐）。
+- **GitHub 下载加速器（可选 + 测速）**：面板顶部「USB调试」旁边的「加速」胶囊可直接测速；完整选项在「全部配置 → GitHub 下载加速」。可手动选用直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr 之一，写入 `subs.conf` 的 `mirror_prefix`，之后面板检测更新、下载子模块与更新包都会优先走它，失败再回退直连。默认留空 = 纯直连。
 - **安装时自选方式**：刷入时用音量键选择「全新安装（清空 /data/adb 旧残留）」或「覆盖安装（保留现有数据）」，15 秒不按键自动判断。
-- **安装时拉取最新子模块**：子模块统一放在仓库 `subs/`，刷入或面板「执行」时按 `subs/manifest.json` 下载，并对自带 `updateJson` 的模块再直查一次上游，保证拿到最新版。
+- **面板里装子模块**：刷入只装面板与配置。打开面板后「子模块」区列出全部子模块状态：未安装 → 安装，版本较旧 → 更新，版本相同 → 跳过；也可点「全部安装 / 更新」。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
 - **LSPosed 手动安装**：不在自动安装/自动补装清单内，避免与 HMA 隐藏规则冲突（HMA 模板已移除 `org.lsposed.manager`）；面板仍可显示并打开已装的 LSPosed 管理器。
 - **GitHub Actions 自动同步**：每小时检查一次上游更新并把最新子模块提交到 `subs/`；推送形如 `v1.41` 的 tag 自动打包发布和生成 `update.json`。
@@ -29,8 +29,8 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 .
 ├── src/                     主模块源码
 │   ├── module.prop          模块信息 + updateJson
-│   ├── customize.sh         刷入脚本（音量键选安装方式、安装子模块）
-│   ├── lib.sh               安装/配置公共库（子模块下载、HMA/Zygisk/SUSFS 配置写入）
+│   ├── customize.sh         刷入脚本（音量键选安装方式、只装面板与配置）
+│   ├── lib.sh               配置公共库（HMA/Zygisk/SUSFS 配置写入、子模块下载工具）
 │   ├── action.sh            「执行」按钮：重跑全部自动配置
 │   ├── post-fs-data.sh      开机接管：恢复 Zygisk Next / LSPosed 并补跑脚本
 │   ├── service.sh           开机接管被隐藏模块的 service 脚本
@@ -44,7 +44,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 │       └── ksu_umount_off.sh
 ├── subs/                    子模块包与更新清单（唯一的子模块存放处）
 │   ├── manifest.json        面板与刷入脚本检测/下载用的清单
-│   └── *.zip                10 个子模块包
+│   └── *.zip                9 个子模块包（LSPosed 走手动刷入）
 ├── tools/
 │   ├── build_zip.py         打包主模块 ZIP（ZIP_STORED、固定时间戳）
 │   ├── make_github_update.py 生成 update.json 并写 module.prop 的 updateJson
@@ -71,17 +71,13 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
    | 音量下键 ↓ | 覆盖安装 | 只覆盖本模块，保留现有配置与其它模块 |
    | 不按键 | 自动判断 | `/data/adb` 里有本模块痕迹 → 覆盖安装，否则全新安装 |
 
-4. 脚本会从本仓库 `subs/manifest.json` 拉取子模块并逐个安装（**同名同版本直接跳过**；LSPosed 不在自动安装清单里）：
-
-   ```
-   zygisksu → hma_oss_zygisk → zygisk_fusehide → susfs_allinone
-   → susfs_guard_lkm → fgetpriority-next → UFCS → dsh-ksu-bridge
-   → nomount（元模块，最后安装）
-   ```
-
-5. 安装 NoMount 后会自动创建 `/data/adb/metamodule -> /data/adb/modules/nomount`，并保持它在管理器列表可见。
-6. **LSPosed 需要时手动刷入**（不在自动安装清单，也不会自动补装）；装好后面板仍会显示 LSPosed 卡片并可直接打开管理器。
-6. 写入全部配置（HMA、Zygisk Next、FuseHide、内核特性、SUSFS 等），然后重启手机生效。
+4. 脚本只安装面板与写入配置（HMA、Zygisk Next、FuseHide、内核特性、SUSFS 等），然后重启手机。
+5. 打开面板 →「模块」页的「子模块待处理」区 → 顶部「USB调试」旁「加速」胶囊测速选加速器 → 点「安装 / 全部安装 / 更新」：
+   - 未安装 → 安装
+   - 已装同名模块且版本较旧 → 提示更新
+   - 版本相同或已装版本更高 → 跳过，不动
+6. **LSPosed 需要时手动刷入**；装好后面板仍会显示 LSPosed 卡片并可直接打开管理器。
+7. NoMount 元模块会在子模块列表最后安装，装完自动创建 `/data/adb/metamodule -> /data/adb/modules/nomount` 并保持管理器可见。
 
 > 安装方式结果写入 `/data/adb/hidehub/install_type`（`fresh` / `overwrite`），日志在 `/data/adb/hidehub/install.log`。
 
@@ -93,7 +89,8 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 ### 模块
 
-- 顶部状态：Root、管理器、组件启用数、各模块是否最新、USB 调试。
+- 顶部状态：Root、管理器、组件启用数、各模块是否最新、USB 调试、加速（测速入口）。
+- 「子模块待处理」：列出未安装 / 可更新的子模块，单个「安装/更新」或「全部安装 / 更新」，安装输出在弹窗里显示。
 - 每个子模块一张卡片：状态、版本、App 是否安装、HMA 规则条数、Zygisk 运行状态、待重启提示；可打开 App / WebUI、开关模块、卸载、执行。
 - 顶部「更新」胶囊：
   - 有可更新模块时点开列表，点卡片即可更新
@@ -106,7 +103,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 - 修改：Zygisk Next（排除列表策略 / 内存隐藏 / 链接器）、SUSFS 全部开关与列表、内核特性（KernelSU 预设 / 通用预设）、管理器识别、Kill UID 包名、FuseHide 包名
 - 按钮：重新读取、仅应用、保存并应用
 - HMA：卡片里可「重新导入包内 HMA 规则」「打开 HMA App」
-- 底部：全部重配（重导 HMA 规则 + 重装全部子模块 + 写入配置）、重启设备
+- 底部：全部重配（重导 HMA 规则 + 重写全部配置，不重装子模块）、重启设备
 
 ---
 

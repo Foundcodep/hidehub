@@ -451,26 +451,6 @@ cmd_status(){
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
-  # 附带模块缺失时，后台自动从 GitHub subs 清单下载并补装（下次刷新面板即可看到）
-  if [ -d "$MODDIR/payload" ] && [ ! -f "$STATE/.installing" ]; then
-    mkdir -p "$STATE/subs" 2>/dev/null
-    for pid in zygisksu hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge nomount; do
-      [ -d "$M/$pid" ] && continue
-      _azip="$STATE/subs/$pid.zip"
-      if [ ! -f "$_azip" ]; then
-        subs_dl_one "$pid" "$_azip" >/dev/null 2>&1 || continue
-      fi
-      : > "$STATE/.installing"
-      K=/data/adb/ksud
-      ( /system/bin/env -i PATH=/system/bin:/system/xbin HOME=/data/local/tmp TMPDIR=/data/local/tmp "$K" module install "$_azip" >/dev/null 2>&1
-        if [ "$pid" = "nomount" ] && [ -d "$M/nomount" ]; then
-          ln -sfn "$M/nomount" /data/adb/metamodule 2>/dev/null
-        fi
-        rm -f "$STATE/.installing"
-        log "auto-install $pid" ) &
-      break
-    done
-  fi
   # 维护：文件已就位时，清掉暂存区，免去“待重启”状态
   if [ -f "$M/hidehub/webroot/index.html" ] && [ -d /data/adb/modules_update/hidehub ]; then
     rm -rf /data/adb/modules_update/hidehub 2>/dev/null
@@ -743,8 +723,10 @@ resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；先模块
 		fetch_json "$_ruj" "$_rout" && return 0
 		return 1
 	fi
-	_ruj=$(prop "$_rd" updateJson)
-	if [ -n "${_ruj:-}" ] && fetch_json "$_ruj" "$_rout"; then return 0; fi
+	if [ -d "$_rd" ]; then
+		_ruj=$(prop "$_rd" updateJson)
+		if [ -n "${_ruj:-}" ] && fetch_json "$_ruj" "$_rout"; then return 0; fi
+	fi
 	_rman="$STATE/upd/_subs_manifest.json"
 	mkdir -p "$STATE/upd" 2>/dev/null
 	[ -s "$_rman" ] || subs_manifest_get "$_rman" >/dev/null 2>&1 || true
@@ -817,7 +799,6 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
     _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_man" 2>/dev/null)
     for id in $_mlist; do
       [ "$id" = hidehub ] && continue
-      [ -d "$M/$id" ] || continue
       case " $ids " in *" $id "*) ;; *) ids="$ids $id" ;; esac
       _line=$(man_line "$_man" "$id")
       _mvc=$(man_num "$_line" versionCode)
@@ -1012,11 +993,11 @@ EOF
     return 1
   fi
 }
-cmd_update(){ # $1 = 模块 id
+cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）
   invalidate_status
   id=${1:-}
   d=$M/$id
-  [ -d "$d" ] || { echo '{"ok":false,"err":"no_module"}'; return 1; }
+  case "$id" in ''|*/*|.*) echo '{"ok":false,"err":"bad_id"}'; return 1 ;; esac
 	if [ "$id" = hidehub ]; then
 		[ -n "$(self_update_url)" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
 	else
@@ -1134,6 +1115,38 @@ cfg_list_json(){ # $1=包名列表文件 → JSON 字符串数组
     }
     END { printf "]" }
   ' "$1"
+}
+
+cmd_subs(){ # 列出 subs 清单里的子模块与已装状态
+  _sf="$STATE/subs/manifest.json"
+  mkdir -p "$STATE/subs" 2>/dev/null
+  if ! subs_manifest_get "$_sf" >/dev/null 2>&1 && [ ! -s "$_sf" ]; then
+    echo '{"ok":false,"err":"manifest_failed"}'
+    return 1
+  fi
+  printf '{"ok":true,"mirror":"%s","items":[' "$(json_esc "$(mirror_prefix)")"
+  _first=1
+  _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_sf" 2>/dev/null)
+  for _sid in $_mlist; do
+    _sln=$(man_line "$_sf" "$_sid")
+    [ -n "$_sln" ] || continue
+    _sname=$(man_field "$_sln" name)
+    _sver=$(man_field "$_sln" version)
+    _svc=$(man_num "$_sln" versionCode)
+    _surl=$(man_field "$_sln" url)
+    _sd="$M/$_sid"
+    _inst=false; _cur=0; _state="missing"
+    if [ -d "$_sd" ]; then
+      _inst=true
+      _cur=$(prop "$_sd" versionCode); [ -n "$_cur" ] || _cur=0
+      if [ "${_svc:-0}" -gt "$_cur" ] 2>/dev/null; then _state="update"; else _state="latest"; fi
+    fi
+    [ "$_first" = 1 ] || printf ','
+    _first=0
+    printf '{"id":"%s","name":"%s","ver":"%s","vc":%s,"url":"%s","installed":%s,"cur":%s,"state":"%s"}' \
+      "$_sid" "$(json_esc "$_sname")" "$(json_esc "$_sver")" "${_svc:-0}" "$(json_esc "$_surl")" "$_inst" "$_cur" "$_state"
+  done
+  printf ']}\n'
 }
 
 cmd_cfg_get(){
@@ -1297,6 +1310,7 @@ case "${1:-status}" in
   devmode) cmd_devmode "${2:-0}" ;;
   url) cmd_url "${2:-}" ;;
   cfgget) cmd_cfg_get ;;
+  subs) cmd_subs ;;
   mirrortest) cmd_mirrortest ;;
   cfgput) cmd_cfg_put "${2:-}" ;;
   cfglistput) cmd_cfg_listput "${2:-}" "${3:-}" ;;

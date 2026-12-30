@@ -1,5 +1,6 @@
 #!/system/bin/sh
-# 「执行」按钮：一键重新执行全部自动配置（补装缺失子模块 + 写入密钥/包名/HMA/Zygisk Next/FuseHide/KSU 等）
+# 「执行」按钮：重新写入全部配置（HMA / Zygisk Next / FuseHide / KSU / SUSFS 等）
+# 子模块统一在面板的「子模块」区安装/更新：版本相同跳过，版本较新提示更新
 MODDIR=${0%/*}
 if [ "$(id -u)" != "0" ]; then
   echo "! 需要 root 权限"
@@ -18,7 +19,7 @@ AIN_MODID=hidehub
 AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/install.log
 AIN_PAYLOAD="$MODDIR/payload"
-ain_main all
+ain_main config
 
 if [ -f "$AIN_PAYLOAD/autoconfig.sh" ]; then
   echo "- 执行附加自动配置（MT 管理器 + FinaSU 功能页）"

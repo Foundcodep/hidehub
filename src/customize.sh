@@ -149,7 +149,7 @@ else
   say "! 面板写入失败，重启后再打开试试"
 fi
 
-# ---------- 3. 子模块 + 配置 ----------
+# ---------- 3. 配置（子模块改为在面板里下载安装）----------
 if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload" ]; then
   . "$MODPATH/lib.sh"
   AIN_MODID=hidehub
@@ -159,37 +159,6 @@ if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload" ]; then
   ain_prepare >/dev/null 2>&1
   { ain_setup_unzip; ain_env_check; } >>"$AIN_LOG" 2>&1
   say "· 环境：Android API ${AIN_API:-?} / $(getprop ro.product.cpu.abi 2>/dev/null)"
-
-  if ain_fetch_subs_manifest; then
-    say "· 已获取子模块清单（GitHub）"
-  else
-    say "! 子模块清单获取失败，尝试使用本地缓存"
-  fi
-
-  n=0
-  total=0
-  for _id in $AIN_SUBS; do total=$((total + 1)); done
-  say "· 下载并安装子模块（$total 个，从 GitHub 拉取）"
-  for _id in $AIN_SUBS; do
-    n=$((n + 1))
-    _nm=$(ain_label "$_id")
-    printf '  [%s/%s] %s … ' "$n" "$total" "$_nm"
-    if ! ain_get_sub_zip "$_id"; then
-      echo "✗ 获取失败"
-      AIN_FAILED="$AIN_FAILED $_id"
-      continue
-    fi
-    _zip="$AIN_SUB_ZIP"
-    _ver=$(ain_payload_ver "$_zip" 2>/dev/null)
-    [ -n "$_ver" ] || _ver="?"
-    echo "v$_ver"
-    if ain_install_zip "$_zip" >>"$AIN_LOG" 2>&1; then
-      echo "          ✓ 已安装"
-    else
-      echo "          ✗ 安装失败"
-      AIN_FAILED="$AIN_FAILED $_id"
-    fi
-  done
 
   say "· 写入配置"
   ain_apply_config >>"$AIN_LOG" 2>&1
@@ -204,6 +173,9 @@ if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload" ]; then
 else
   say "! 缺少 lib.sh / payload，跳过自动配置"
 fi
+
+say "· 子模块请在面板里安装：打开「一键隐藏」→「子模块」→「测速」选加速器 →「全部安装/更新」"
+say "  （已装同名模块会比对版本：版本相同跳过，版本较新提示可更新）"
 
 # ---------- 4. 隐藏子模块 + 收尾 ----------
 HIDE_IDS="hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames"

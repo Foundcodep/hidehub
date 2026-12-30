@@ -1116,7 +1116,7 @@ ain_main() {
 	case "$ain_phase" in
 		modules) ain_install_subs ;;
 		config)  ain_apply_config ;;
-		*)       ain_install_subs; ain_apply_config ;;
+		*)       ain_apply_config ;;
 	esac
 
 	ain_report

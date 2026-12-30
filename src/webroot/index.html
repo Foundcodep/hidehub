@@ -165,6 +165,7 @@ textarea.inp{width:100%;resize:vertical;font-family:ui-monospace,Menlo,monospace
 </nav>
 
 <main id="view-mods">
+  <div id="subsBox"></div>
   <div id="cards"></div>
   <div class="sec" id="extrasTitle" style="display:none"><h2>更多模块</h2><span class="m" id="extrasCount"></span></div>
   <div id="extras"></div>
@@ -299,7 +300,7 @@ setTimeout(_e2e, 1200);
 var HUB = "/data/adb/modules/hidehub/bin/hub.sh";
 var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","nomount"];
 var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],fuckgetpriority:["U","u"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"]};
-var S = {data:null,busy:false,upd:null,updState:"idle",updAt:0,updErr:""};
+var S = {data:null,busy:false,upd:null,updState:"idle",updAt:0,updErr:"",subs:null};
 var _updStage = {};
 var _updMark = {};
 function retryUpdate(id){ setTimeout(function(){ startUpdate(id); }, 400); }
@@ -541,6 +542,81 @@ function devChip(){
   var on = !!(S.data && S.data.dev);
   return '<span class="chip devchip">USB调试 <span class="sw'+(on?" on":"")+'" data-dev></span></span>';
 }
+function mirrorChip(){
+  var pre = (CFG && CFG.subs && CFG.subs.mirror_prefix) || "";
+  var nm = pre ? String(pre).replace(/^https?:\/\//, "").replace(/\/$/, "") : "直连";
+  if(!pre) for(var i=0;i<MIRRORS.length;i++){ if(MIRRORS[i].prefix===pre) nm=MIRRORS[i].name; }
+  return '<span class="chip" id="mirrorChip" style="cursor:pointer">加速 <b>'+esc(nm)+'</b> · 测速</span>';
+}
+var MIRRORS = [];
+
+var _subsAt = 0;
+function loadSubs(force){
+  if(S.busy) return;
+  if(!force && (Date.now() - _subsAt) < 60000) return;
+  _subsAt = Date.now();
+  sh("subs", 20000).then(function(t){
+    var d = parseOut(t);
+    if(d && d.ok){ S.subs = d; renderSubs(); }
+  });
+}
+function renderSubs(){
+  var box = $("subsBox"); if(!box) return;
+  var d = S.subs;
+  if(!d || !d.items){ box.innerHTML = ""; return; }
+  var miss = 0, upd = 0;
+  for(var i=0;i<d.items.length;i++){
+    if(d.items[i].state === "missing") miss++;
+    else if(d.items[i].state === "update") upd++;
+  }
+  if(!miss && !upd){ box.innerHTML = ""; return; }
+  var h = '<section class="card" style="border-color:rgba(255,209,102,.45)">'+
+    '<div class="head"><div class="tt"><div class="nm">子模块待处理 <span class="sbadge">'+miss+' 个未安装 / '+upd+' 个可更新</span></div>'+
+    '<div class="ver">从 GitHub 下载并安装；版本相同会跳过</div></div></div>';
+  for(var j=0;j<d.items.length;j++){
+    var it = d.items[j];
+    if(it.state === "latest") continue;
+    var label = it.state === "missing" ? "安装" : "更新";
+    h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":"↑")+'</div>'+
+      '<div class="tt"><div class="nm">'+esc(it.name)+'</div><div class="ver">'+
+      (it.state==="missing" ? ("未安装 · 将安装 "+esc(it.ver||("v"+it.vc))) : ("已装 vc"+it.cur+" → "+esc(it.ver||("v"+it.vc))))+
+      '</div></div><div class="btn" data-subact="'+esc(it.id)+'">'+label+'</div></div>';
+  }
+  h += '<div class="acts"><div class="btn primary" data-suball="1">全部安装 / 更新</div></div></section>';
+  box.innerHTML = h;
+}
+function installAllSubs(){
+  if(S.busy) return;
+  var d = S.subs; if(!d || !d.items){ toast("子模块清单还没加载好"); return; }
+  var todo = [];
+  for(var i=0;i<d.items.length;i++) if(d.items[i].state !== "latest") todo.push(d.items[i]);
+  if(!todo.length){ toast("所有子模块都是最新"); return; }
+  S.busy = true;
+  var idx = 0;
+  function step(){
+    if(idx >= todo.length){ S.busy=false; closeSheet(); toast("子模块全部处理完成"); loadSubs(true); load(true); return; }
+    var it = todo[idx++];
+    $("sheetTitle").textContent = "安装子模块";
+    $("sheetText").textContent = it.name + "（" + (idx) + "/" + todo.length + "）\n下载并从管理器安装…";
+    setBar((idx-1)*100/todo.length, true);
+    sh("update " + it.id, 300000).then(function(t){
+      var r = parseOut(t);
+      if(r && r.skipped){ step(); return; }
+      if(!r || (!r.started && !r.running)){ step(); return; }
+      waitSub(it.id, 0, step);
+    });
+  }
+  function waitSub(id, n, next){
+    if(n > 600){ next(); return; }
+    sh("updatestatus " + id, 20000).then(function(t){
+      var r = parseOut(t);
+      if(!r || r.running){ setTimeout(function(){ waitSub(id, n+1, next); }, 1000); return; }
+      next();
+    });
+  }
+  showProgress("正在安装子模块", "准备中…");
+  step();
+}
 
 function render(){
   var d = S.data; if(!d) return;
@@ -559,7 +635,8 @@ function render(){
     chip('组件 <b>'+onCount+'/'+(primaryShown||3)+'</b> 已启用', onCount===primaryShown?"ok":"") +
     updChip() +
     selfChip() +
-    devChip();
+    devChip() +
+    mirrorChip();
 
   var html = "", extras = "", extraCount = 0;
   for(var k=0;k<items.length;k++){
@@ -607,10 +684,13 @@ function render(){
     }
   }
   $("cards").innerHTML = html || '<div class="row"><div class="tt"><div class="nm">没有找到面板模块</div><div class="ver">确认模块已安装并启用</div></div></div>';
+  renderSubs();
   $("extras").innerHTML = extras;
   if(extras){ $("extrasTitle").style.display="flex"; $("extrasCount").textContent = "另有 "+extraCount+" 个"; }
   else { $("extrasTitle").style.display="none"; }
   S.lastLoad = Date.now();
+  if(!CFG && !_cfgLoading){ setTimeout(function(){ if(!CFG && !S.busy) loadCfgSilent(); }, 900); }
+  setTimeout(function(){ if(!S.busy) loadSubs(); }, 1500);
 }
 
 function bind(){
@@ -618,6 +698,10 @@ function bind(){
     var el = ev.target;
     S.lastTap = Date.now();
     if(!el || !el.closest) return;
+    var sa = el.closest("[data-subact]");
+    if(sa){ ev.preventDefault(); startUpdate(sa.getAttribute("data-subact")); return; }
+    var sall = el.closest("[data-suball]");
+    if(sall){ ev.preventDefault(); installAllSubs(); return; }
     var dv = el.closest("[data-dev]");
     if(dv){ ev.preventDefault(); toggleDev(); return; }
     var ur = el.closest("[data-updretry]");
@@ -798,12 +882,18 @@ function promptSelfUpdate(){
     function(){ startUpdate('hidehub'); });
 }
 
+function subsItem(id){
+  if(!S.subs || !S.subs.items) return null;
+  for(var i=0;i<S.subs.items.length;i++) if(S.subs.items[i].id===id) return S.subs.items[i];
+  return null;
+}
 function startUpdate(id){
-  var it = itemById(id);
+  var it = itemById(id) || subsItem(id);
   if(!it && id !== 'hidehub') return;
   var nm = it ? it.name : "一键隐藏";
   var u = updOf(id);
-  var target = (u && (u.ver || u.latest)) ? String(u.ver || u.latest) : "";
+  var si = subsItem(id);
+  var target = (u && (u.ver || u.latest)) ? String(u.ver || u.latest) : (si ? si.ver : "");
   showProgress("正在更新 " + nm, "正在获取更新信息" + (target ? "（目标 v" + target + "）" : "") + " …");
   sh("update " + id).then(function(r){
     var d = parseOut(r);
@@ -852,7 +942,7 @@ function pollUpdate(id, n){
   sh("updatestatus " + id).then(function(t){
     var d = parseOut(t);
     if(!d){ setTimeout(function(){ pollUpdate(id, n+1); }, 1200); return; }
-    var it = itemById(id);
+    var it = itemById(id) || subsItem(id);
     var name = it ? it.name : (id === 'hidehub' ? "一键隐藏" : id);
     if(d.running){
       var mk = _updMark[id] || (_updMark[id] = {got: -1, t: Date.now()});
@@ -880,6 +970,7 @@ function pollUpdate(id, n){
       var u = updOf(id); if(u) u.upd = false;
       if(S.upd && S.upd.byId) S.upd.updates = updCount();
       render();
+      if(S.subs) loadSubs(true);
       showSheet(name + " 更新完成",
         "已刷入 " + (d.ver || "") + " 更新包。\n请重启设备后生效。" +
         (d.log ? ("\n\n安装输出：\n" + d.log) : ""), "立即重启", "稍后", false, doReboot);
@@ -954,7 +1045,7 @@ function loadStatus(m, n){
     // 有的管理器在页面加载之后才注入执行接口，等一会儿再试
     if(_apiWait < 30){ _apiWait++; setTimeout(function(){ loadStatus(m, n); }, 400); return; }
     snapshot(function(sd){
-      if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); maybeAutoUpdates(); } if(m) toast("接口未注入，显示快照"); }
+      if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); } if(m) toast("接口未注入，显示快照"); }
       else { if(m) toast("读取失败"); showLoadError(""); }
     });
     return;
@@ -965,19 +1056,19 @@ function loadStatus(m, n){
       S.data = d; cacheSet("hub.status", d); render();
       try { if(d.mgr) sessionStorage.setItem("hub.mgr", mgrLabel(d.mgr)); } catch(e){}
       if(m){ scheduleUpdates(true); }
-      else { restoreUpdCache(); maybeAutoUpdates(); }
+      else { restoreUpdCache(); scheduleIdleUpdates(); }
       return;
     }
     if(d && d.items && d.root === false){
       snapshot(function(sd){
-        if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); maybeAutoUpdates(); } toast("管理器没给到 root，显示快照"); }
+        if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); scheduleIdleUpdates(); } toast("管理器没给到 root，显示快照"); }
         else showLoadError(txt);
       });
       return;
     }
     if(n < 2){ setTimeout(function(){ loadStatus(m, n + 1); }, 700); return; }
     snapshot(function(sd){
-      if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); maybeAutoUpdates(); } toast("执行接口受限，显示快照"); }
+      if(sd){ S.data = sd; sd.snap = true; render(); if(m){ scheduleUpdates(true); } else { restoreUpdCache(); scheduleIdleUpdates(); } toast("执行接口受限，显示快照"); }
       else { if(m) toast("读取失败"); showLoadError(txt); }
     });
   });
@@ -1005,6 +1096,18 @@ function scheduleUpdates(force){
 var UPD_AUTO_MS = 3600000, _updHour = null;
 function updAutoLast(){ var v=0; try{ v=parseInt(localStorage.getItem("hub.updAutoAt")||"0",10)||0; }catch(e){} return v; }
 var UPD_TTL_MS = 10 * 60 * 1000;
+var _idleTimer = null;
+function scheduleIdleUpdates(){
+  // 进面板先不做任何联网检测（会占住管理器执行通道导致卡顿）；
+  // 空闲 45 秒后若缓存过期再后台补查一次。
+  if(_idleTimer) clearTimeout(_idleTimer);
+  _idleTimer = setTimeout(function(){
+    _idleTimer = null;
+    if(S.busy) return;
+    if(S.lastTap && (Date.now() - S.lastTap) < 20000) return;
+    maybeAutoUpdates();
+  }, 45000);
+}
 function maybeAutoUpdates(){
   // 本地缓存超过 10 分钟就自动复查一次；手动点顶部「更新」胶囊可随时强制刷新。
   if(S.updState === "loading") return;
@@ -1025,7 +1128,6 @@ function restoreUpdCache(){
     return;
   }
   S.upd = c.d; S.updAt = c.at || 0; S.updState = "done"; render();
-  if(S.updAt && (Date.now() - S.updAt) > UPD_TTL_MS) setTimeout(maybeAutoUpdates, 1200);
 }
 function startUpdTimer(){
   if(_updHour) clearInterval(_updHour);
@@ -1137,7 +1239,7 @@ function renderCfg(){
     h+='<option value="'+esc(mm.prefix)+'"'+(String(sb.mirror_prefix||"")===mm.prefix?' selected':'')+'>'+esc(mm.name)+'（'+esc(mm.prefix)+'）</option>';
   }
   h+='</select></div>';
-  h+='<div class="acts"><button class="btn" type="button" id="mirrorTest">测速</button></div>';
+  h+='<div class="acts"><button class="btn" type="button" id="mirrorTest2">测速</button></div>';
   h+='<div id="mirrorRes"></div>';
   h+='<div class="hint">测速会下载 subs 里的 UFCS.zip（约 1MB）比较耗时；选好后点上方「保存并应用」，之后安装和面板下载都会走它。留空=直连。</div></section>';
 
@@ -1157,12 +1259,24 @@ function renderCfg(){
 
   $("cfgBody").innerHTML=h;
 }
+var _cfgLoading = false;
+function loadCfgSilent(){
+  if(CFG || _cfgLoading) return;
+  if(!BRIDGE && !api()) return;
+  _cfgLoading = true;
+  sh("cfgget", 15000).then(function(t){
+    _cfgLoading = false;
+    var d = parseOut(t);
+    if(d && d.ok){ CFG = d; if(d.mirrors) MIRRORS = d.mirrors; var mc=$("mirrorChip"); render(); }
+  });
+}
+
 function loadCfg(){
   if(!BRIDGE && !api()){ $("cfgBody").innerHTML='<div class="card"><div class="ver">没有管理器执行接口，无法读取配置，刷新重试。</div></div>'; return; }
   $("cfgBody").innerHTML='<div class="card"><div class="ver">正在读取配置…</div></div>';
   sh("cfgget", 20000).then(function(t){
     var d=parseOut(t);
-    if(d && d.ok){ CFG=d; renderCfg(); }
+    if(d && d.ok){ CFG=d; if(d.mirrors) MIRRORS=d.mirrors; renderCfg(); render(); }
     else $("cfgBody").innerHTML='<div class="card"><div class="ver">读取配置失败：'+esc(String(t||"").slice(0,200))+'</div></div>';
   });
 }
@@ -1234,7 +1348,7 @@ function fullReconfig(){
   sh("hmareload", 60000).then(function(t){
     var d=parseOut(t);
     if(!d || !d.ok){ S.busy=false; closeSheet(); showLog("HMA 规则导入失败", (d&&d.log)?d.log:String(t||"").slice(0,400)); return; }
-    $("sheetText").textContent="2/2 重新安装包内子模块并写入全部配置，请稍候…";
+    $("sheetText").textContent="2/2 重新写入全部配置，请稍候…";
     sh("run hidehub", 600000).then(function(t2){
       S.busy=false;
       closeSheet();
@@ -1310,7 +1424,7 @@ function bindCfg(){
   $("cfgSave").onclick=function(){ if(S.busy) return; if(!CFG){ loadCfg(); return; } saveCfgAll(true); };
   $("cfgFull").onclick=function(){
     if(S.busy) return;
-    confirmBox("全部重配","将重新安装包内全部子模块（Zygisk Next / HMA / FuseHide / SUSFS / LSPosed 等），然后重新写入所有配置并执行隐藏设置。\n\n耗时较长，完成后建议重启。继续？","开始重配",fullReconfig);
+    confirmBox("全部重配","将重新导入 HMA 规则并重新写入所有配置（Zygisk Next / FuseHide / KSU / SUSFS 等）。\n\n子模块的安装与更新在「子模块」区进行。继续？","开始重配",fullReconfig);
   };
   $("cfgReboot").onclick=function(){ if(S.busy) return; confirmBox("重启设备","确定现在重启手机？","重启",doReboot); };
   $("refresh").onclick=function(){ load(true); if(!$("view-cfg").hidden){ CFG=null; loadCfg(); } };
@@ -1318,7 +1432,7 @@ function bindCfg(){
     var el=ev.target;
     if(!el || !el.closest) return;
     if(el.closest("[data-hma-reload]")){ hmaReload(); return; }
-    if(el.id === "mirrorTest"){ testMirrors(); return; }
+    if(el.id === "mirrorTest" || el.id === "mirrorTest2" || el.id === "mirrorChip"){ testMirrors(); return; }
     var mp=el.closest("[data-mirror-pick]");
     if(mp){
       var sel=$("mirrorSel");
