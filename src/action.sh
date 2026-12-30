@@ -1,0 +1,43 @@
+#!/system/bin/sh
+# 「执行」按钮：一键重新执行全部自动配置（补装缺失子模块 + 写入密钥/包名/HMA/Zygisk Next/FuseHide/KSU 等）
+MODDIR=${0%/*}
+if [ "$(id -u)" != "0" ]; then
+  echo "! 需要 root 权限"
+  exit 1
+fi
+[ -f "$MODDIR/lib.sh" ] || { echo "! 缺少 lib.sh，模块可能已损坏"; exit 1; }
+[ -d "$MODDIR/payload" ] || { echo "! 缺少 payload，模块可能已损坏"; exit 1; }
+# 恢复可能被隐藏的模块，保证本包装好即可用
+for _rd in /data/adb/modules/*; do
+  [ -f "$_rd/module.prop.hide" ] && mv -f "$_rd/module.prop.hide" "$_rd/module.prop" 2>/dev/null
+done
+
+
+. "$MODDIR/lib.sh"
+AIN_MODID=hidehub
+AIN_STATE_DIR=/data/adb/hidehub
+AIN_LOG=$AIN_STATE_DIR/install.log
+AIN_PAYLOAD="$MODDIR/payload"
+ain_main all
+
+if [ -f "$AIN_PAYLOAD/autoconfig.sh" ]; then
+  echo "- 执行附加自动配置（MT 管理器 + FinaSU 功能页）"
+  sh "$AIN_PAYLOAD/autoconfig.sh"
+fi
+[ -f "$AIN_PAYLOAD/ksu_umount_off.sh" ] && sh "$AIN_PAYLOAD/ksu_umount_off.sh"
+
+
+
+# 只隐藏这些模块（面板 + Zygisk Next 保持显示；它们的脚本由本模块接管）
+for _id in hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone fgetpriority-next UFCS zygisk_lsposed YHGames; do
+  _d=/data/adb/modules/$_id
+  [ -d "$_d" ] || continue
+  [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
+done
+# Zygisk Next 必须显示
+if [ -f /data/adb/modules/zygisksu/module.prop.hide ]; then
+  mv -f /data/adb/modules/zygisksu/module.prop.hide /data/adb/modules/zygisksu/module.prop 2>/dev/null
+fi
+
+echo "- 自动配置已重新执行完成（部分项重启后生效）"
+exit 0

@@ -1,0 +1,12 @@
+# SUSFS sus_map：隐藏进程 maps / smaps / map_files / pagemap 里的真实文件路径
+# 典型用途：藏 LSPosed / Zygisk 注入到应用进程的 so
+/data/adb/modules/zygisksu/lib64/libzygisk.so
+/data/adb/modules/zygisksu/lib64/libpayload.so
+/data/adb/modules/zygisksu/lib64/libzn_loader.so
+/data/adb/modules/zygisk_lsposed/zygisk/arm64-v8a.so
+/data/adb/modules/zygisk_lsposed/zygisk/armeabi-v7a.so
+/data/adb/modules/zygisk_lsposed/lib/libpreload64.so
+/data/adb/modules/hma_oss_zygisk/zygisk/arm64-v8a.so
+/data/adb/modules/hma_oss_zygisk/zygisk/armeabi-v7a.so
+/data/adb/modules/zygisk_fusehide/zygisk/arm64-v8a.so
+/data/adb/modules/zygisk_fusehide/zygisk/armeabi-v7a.so

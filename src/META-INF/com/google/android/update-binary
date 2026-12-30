@@ -1,0 +1,13 @@
+#!/sbin/sh
+# 通用安装入口（Magisk 用；KernelSU 会直接执行 customize.sh）
+umask 022
+OUTFD="$2"
+ZIPFILE="$3"
+[ -f "$ZIPFILE" ] || { echo "! ZIP not found"; exit 1; }
+WORK=$(mktemp -d 2>/dev/null || echo /dev/tmp)
+MODPATH="$WORK/hidehub"
+mkdir -p "$MODPATH"
+unzip -o "$ZIPFILE" -d "$MODPATH" >/dev/null 2>&1 || { echo "! unzip failed"; exit 1; }
+ui_print(){ echo "$1"; }
+. "$MODPATH/customize.sh"
+exit $?

@@ -1,0 +1,4 @@
+# SUSFS hide_modules：隐藏 /proc/modules 里的模块名
+kernelsu
+susfs_guard_lkm
+generic_pid_guard

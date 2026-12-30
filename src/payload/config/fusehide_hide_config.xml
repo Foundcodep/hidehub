@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="hide_all_public_root_entries_exemptions">Android&#10;DCIM&#10;Download&#10;Documents&#10;Movies&#10;Music&#10;Pictures</string>
+    <string name="reload_token">21f0341a-1409-4aac-8832-2b895193df39</string>
+    <string name="hide_all_root_entries_exemptions">Android</string>
+    <string name="hidden_root_entry_names">su&#10;daemonsu</string>
+    <string name="package_rule_root_entry_names">[[&quot;xinhao&quot;]]</string>
+    <string name="hidden_relative_paths"></string>
+    <string name="package_rule_relative_paths">[[]]</string>
+    <string name="package_rule_packages">io.github.xiaotong6666.fusehide</string>
+    <boolean name="enable_hide_all_root_entries" value="true" />
+    <boolean name="enable_hide_all_public_root_entries" value="true" />
+    <string name="hidden_packages">io.github.xiaotong6666.fusehide&#10;io.github.a13e300.fusefixer&#10;com.eltavine.duckdetector&#10;com.chunqiunativecheck&#10;com.maple.detect&#10;luna.safe.luna&#10;com.anycheck.app</string>
+</map>

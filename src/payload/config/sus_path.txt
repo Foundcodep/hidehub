@@ -1,0 +1,26 @@
+# SUSFS sus_path：对应用隐藏这些路径（一行一个）
+# 隐藏 /data/adb 后，SukiSU 与面板自身（root 进程）仍可正常使用
+/data/adb
+/data/adb/ksu
+/data/adb/ksu/bin
+/data/adb/ksu/modules
+/data/adb/ksu/susfs4ksu
+/data/adb/modules
+/data/adb/post-fs-data.d
+/data/adb/service.d
+/data/adb/zygisksu
+/data/adb/lspd
+# 常见 root / 隐藏痕迹（不存在时 apply 会自动跳过）
+/data/swap_config.conf
+/data/adb/mount_mask
+/data/adb/mount_mark
+/data/local/tmp/mount_mask
+/data/local/tmp/mount_mark
+/data/local/tmp/luckys
+/data/local/tmp/HyperCeiler
+/data/local/tmp/simpleHook
+/data/local/tmp/resetprop
+/data/local/tmp/brevent
+/data/local/tmp/AppRetention
+/data/local/AppRetention
+/data/local/stryker
