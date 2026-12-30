@@ -2,19 +2,19 @@
 """生成 GitHub 更新源用的 update.json，并可选写入 module.prop 的 updateJson。
 
 用法：
-  python3 tools/make_github_update.py --repo OWNER/REPO --tag v1.32 \
-      --zip "hidehub-v1.32.zip" [--path release] [--set-module-prop]
+  python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.34 \
+      --zip "hidehub-v1.34.zip" [--path release] [--set-module-prop]
 
 发布流程：
   1. 把模块包上传到 GitHub Release（tag 例如 v1.32，附件名与 --zip 一致）
   2. 运行本脚本生成 update.json，提交到仓库（默认放在仓库根目录）
   3. 让 module.prop 的 updateJson 指向它，例如
-     updateJson=https://raw.githubusercontent.com/OWNER/REPO/main/update.json
+     updateJson=https://github.com/Foundcodep/hidehub/releases/latest/download/update.json
      或 https://OWNER.github.io/REPO/update.json
   4. 面板里点顶部「更新」即可检测，点卡片上的可更新会直接下载并刷入
 
 说明：
-  - update.json 的地址固定为 https://github.com/OWNER/REPO/releases/latest/download/update.json
+  - update.json 的地址固定为 https://github.com/Foundcodep/hidehub/releases/latest/download/update.json
     （GitHub 会跳到最新 release 里的同名附件），不用改成 main 分支路径。
   - 每次发新版本：先把 src/module.prop 的 version/versionCode 改好并提交，再打 tag（如 v1.32）推送。
     仓库里的 .github/workflows/release.yml（模板见 tools/github-release.yml）会自动打包并发布。
@@ -24,14 +24,14 @@ from urllib.parse import quote
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", required=True, help="OWNER/REPO")
+    ap.add_argument("--repo", default="Foundcodep/hidehub", help="OWNER/REPO，默认 Foundcodep/hidehub")
     ap.add_argument("--tag", required=True, help="GitHub Release tag，如 v1.32")
     ap.add_argument("--zip", required=True, help="Release 里的附件文件名（建议纯 ASCII，如 hidehub-v1.33.zip；中文名在 GitHub API 上传时可能被截断）")
     ap.add_argument("--version", default="", help="显示版本号，默认从 tag 去掉 v")
     ap.add_argument("--version-code", type=int, default=0, help="versionCode，默认从 src/module.prop 读")
     ap.add_argument("--out", default="update.json", help="输出文件")
     ap.add_argument("--module-prop", default="src/module.prop")
-    ap.add_argument("--raw-base", default="", help="module.prop 里 updateJson 的前缀，默认 https://github.com/OWNER/REPO/releases/latest/download")
+    ap.add_argument("--raw-base", default="", help="module.prop 里 updateJson 的前缀，默认 https://github.com/Foundcodep/hidehub/releases/latest/download")
     ap.add_argument("--set-module-prop", action="store_true", help="把 updateJson 写入 module.prop")
     ap.add_argument("--changelog", default="", help="更新说明（可选）")
     a = ap.parse_args()
