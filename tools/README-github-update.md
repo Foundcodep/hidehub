@@ -32,12 +32,12 @@
 ## 三、手工执行（不跑 Actions 时）
 
 ```bash
-python3 tools/build_zip.py --src src --out "一键隐藏-v1.33.zip"
+python3 tools/build_zip.py --src src --out "hidehub-v1.33.zip"
 python3 tools/make_github_update.py --repo YOUR_NAME/hidehub --tag v1.33 \
-    --zip "一键隐藏-v1.33.zip" --out update.json
+    --zip "hidehub-v1.33.zip" --out update.json
 ```
 
-然后把 `一键隐藏-v1.33.zip` 和 `update.json` 上传到同一个 GitHub Release（tag 与 `--tag` 一致）。
+然后把 `hidehub-v1.33.zip` 和 `update.json` 上传到同一个 GitHub Release（tag 与 `--tag` 一致）。
 
 ## 四、子模块更新
 
