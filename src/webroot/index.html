@@ -598,37 +598,41 @@ function renderSubs(){
     if(d.items[i].state === "missing") miss++;
     else if(d.items[i].state === "update") upd++;
   }
+  // 全部已安装且都是最新 → 整个区块隐藏
+  if(miss + upd === 0){ box.innerHTML = ""; return; }
   var h = '<section class="card"><div class="head"><div class="tt"><div class="nm">子模块'+
-    (miss+upd > 0 ? '<span class="sbadge">'+miss+' 未安装 / '+upd+' 可更新</span>' : '<span class="sbadge" style="background:rgba(75,227,162,.18);border-color:rgba(75,227,162,.5);color:#a9f4cf">全部最新</span>')+
+    '<span class="sbadge">'+(miss>0 ? miss+' 未安装' : '')+(miss>0&&upd>0 ? ' / ' : '')+(upd>0 ? upd+' 可更新' : '')+'</span>'+
     '</div><div class="ver">未安装可直接点「下载」；已装同名模块会比对版本</div></div></div>';
+  h += '<div class="acts">';
+  if(miss > 0) h += '<div class="btn primary" data-submode="miss">全部下载（'+miss+'）</div>';
+  if(upd > 0) h += '<div class="btn" data-submode="upd">全部更新（'+upd+'）</div>';
+  h += '</div>';
   for(var j=0;j<d.items.length;j++){
     var it = d.items[j];
-    var label, cls, desc;
-    if(it.state === "missing"){
-      label = "下载"; cls = "primary";
-      desc = "未安装 · 安装 "+esc(it.ver||("v"+it.vc));
-    } else if(it.state === "update"){
-      label = "更新"; cls = "primary";
-      desc = "已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc));
-    } else {
-      label = "已装"; cls = "";
-      desc = "已是最新 · "+esc(it.ver||("v"+it.vc));
-    }
-    h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":(it.state==="update"?"↑":"✓"))+'</div>'+
+    if(it.state === "latest") continue;
+    var label = it.state === "missing" ? "下载" : "更新";
+    var desc = it.state === "missing"
+      ? ("未安装 · 安装 "+esc(it.ver||("v"+it.vc)))
+      : ("已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc)));
+    h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":"↑")+'</div>'+
       '<div class="tt"><div class="nm">'+esc(it.name)+'</div><div class="ver">'+desc+'</div></div>'+
-      (it.state==="latest" ? '<div class="m ok">已装</div>' : '<div class="btn '+cls+'" data-subact="'+esc(it.id)+'">'+label+'</div>')+
-      '</div>';
+      '<div class="btn primary" data-subact="'+esc(it.id)+'">'+label+'</div></div>';
   }
-  if(miss + upd > 0) h += '<div class="acts"><div class="btn primary" data-suball="1">全部安装 / 更新</div></div>';
   h += '</section>';
   box.innerHTML = h;
 }
-function installAllSubs(){
+function installAllSubs(mode){
   if(S.busy) return;
   var d = S.subs; if(!d || !d.items){ toast("子模块清单还没加载好"); return; }
   var todo = [];
-  for(var i=0;i<d.items.length;i++) if(d.items[i].state !== "latest") todo.push(d.items[i]);
-  if(!todo.length){ toast("所有子模块都是最新"); return; }
+  for(var i=0;i<d.items.length;i++){
+    var st = d.items[i].state;
+    if(mode === "miss" && st !== "missing") continue;
+    if(mode === "upd" && st !== "update") continue;
+    if(!mode && st === "latest") continue;
+    todo.push(d.items[i]);
+  }
+  if(!todo.length){ toast("没有需要处理的子模块"); return; }
   S.busy = true;
   var idx = 0;
   function step(){
@@ -738,6 +742,8 @@ function bind(){
     if(!el || !el.closest) return;
     var sa = el.closest("[data-subact]");
     if(sa){ ev.preventDefault(); startUpdate(sa.getAttribute("data-subact")); return; }
+    var sm = el.closest("[data-submode]");
+    if(sm){ ev.preventDefault(); installAllSubs(sm.getAttribute("data-submode")); return; }
     var sall = el.closest("[data-suball]");
     if(sall){ ev.preventDefault(); installAllSubs(); return; }
     var dv = el.closest("[data-dev]");
