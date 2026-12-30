@@ -15,7 +15,7 @@ AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/last-run.log
 AIN_TS=$(date +%Y%m%d-%H%M%S)
 
-AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge nomount"
+AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge SingBox_For_Magisk nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -85,6 +85,7 @@ ain_label() {
 		fgetpriority-next) echo "fgetpriority-next" ;;
 		UFCS)            echo "充电加速" ;;
 		dsh-ksu-bridge)  echo "DSH Root Bridge" ;;
+		SingBox_For_Magisk) echo "A神奇的秘密" ;;
 		zygisk_lsposed)  echo "LSPosed" ;;
 		nomount)         echo "NoMount (元模块)" ;;
 		susfs_allinone) echo "LKM SUSFS管理器" ;;
@@ -383,6 +384,14 @@ ain_install_subs() {
 			if [ "$ain_id" = "nomount" ]; then
 				ain_hide_nomount
 				ain_echo "  ✓ 已启用元模块（/data/adb/metamodule），并从管理器列表隐藏"
+			fi
+			if [ "$ain_id" = "SingBox_For_Magisk" ]; then
+				_sbd="/data/adb/modules/SingBox_For_Magisk"
+				if [ -f "$_sbd/module.prop" ]; then
+					[ -f "$_sbd/module.prop.bak" ] || cp -f "$_sbd/module.prop" "$_sbd/module.prop.bak" 2>/dev/null
+					mv -f "$_sbd/module.prop" "$_sbd/module.prop.hide" 2>/dev/null
+					ain_echo "  ✓ 已从管理器列表隐藏（保留面板子模块入口）"
+				fi
 			fi
 		else
 			ain_echo "  ✗ $ain_name 安装失败"

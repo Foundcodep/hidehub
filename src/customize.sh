@@ -182,7 +182,7 @@ say "· 子模块请在面板里安装：打开「一键隐藏」→「子模块
 say "  （已装同名模块会比对版本：版本相同跳过，版本较新提示可更新）"
 
 # ---------- 4. 隐藏子模块 + 收尾 ----------
-HIDE_IDS="hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames"
+HIDE_IDS="hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk"
 for _hid in $HIDE_IDS; do
   _d=/data/adb/modules/$_hid
   [ -d "$_d" ] || continue

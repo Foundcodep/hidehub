@@ -39,6 +39,7 @@ SUBS_ORDER = [
     "fgetpriority-next",
     "UFCS",
     "dsh-ksu-bridge",
+    "SingBox_For_Magisk",
     "nomount",
 ]
 TOKEN = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""

@@ -32,6 +32,8 @@ jobs:
       OPENLIST_SHARE_URL: ${{ secrets.OPENLIST_SHARE_URL || 'https://v6.52n.cc:8005/sd/hidehub' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Sync sub-modules and manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -44,10 +46,13 @@ jobs:
             if [ "${{ inputs.full_sync }}" = "true" ]; then
               find subs -maxdepth 1 -name '*.zip' -print
             else
-              git diff --name-only HEAD -- 'subs/*.zip'
+              git diff --diff-filter=AMR --name-only HEAD -- 'subs/*.zip'
               git ls-files --others --exclude-standard -- 'subs/*.zip'
+              if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+                git diff --diff-filter=AMR --name-only HEAD^ HEAD -- 'subs/*.zip'
+              fi
             fi
-          } | sort -u > /tmp/openlist-files.txt
+          } | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done | sort -u > /tmp/openlist-files.txt
           echo "Files to upload:"
           cat /tmp/openlist-files.txt
       - name: Upload changed sub-modules to OpenList

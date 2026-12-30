@@ -455,7 +455,7 @@ cmd_status(){
   fi
 
   # 维护：只隐藏这些模块（面板 + Zygisk Next 保持显示）
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk; do
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
@@ -581,8 +581,9 @@ subs_rank(){ # 固定安装/展示顺序：依赖在前，NoMount 元模块必�
     fgetpriority-next) printf '60\n' ;;
     UFCS) printf '70\n' ;;
     dsh-ksu-bridge) printf '80\n' ;;
+    SingBox_For_Magisk) printf '85\n' ;;
     nomount) printf '90\n' ;;
-    *) printf '85\n' ;;
+    *) printf '87\n' ;;
   esac
 }
 subs_sort_ids(){ # $1=空格分隔的 id；按固定顺序输出
@@ -933,6 +934,13 @@ do_update(){ # $1 = 模块 id（后台执行）
           [ -f "$_nmd/module.prop.bak" ] || cp -f "$_nmd/module.prop" "$_nmd/module.prop.bak" 2>/dev/null
           mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
         fi
+      fi
+    fi
+    if [ "$id" = "SingBox_For_Magisk" ]; then
+      _sbd="$M/SingBox_For_Magisk"
+      if [ -f "$_sbd/module.prop" ]; then
+        [ -f "$_sbd/module.prop.bak" ] || cp -f "$_sbd/module.prop" "$_sbd/module.prop.bak" 2>/dev/null
+        mv -f "$_sbd/module.prop" "$_sbd/module.prop.hide" 2>/dev/null
       fi
     fi
     printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true,"log":"%s"}\n' \

@@ -88,7 +88,7 @@ class OpenList:
                 "File-Path": encoded,
                 "As-Task": "false",
             },
-            timeout=180,
+            timeout=900,
         )
         try:
             j = json.loads(raw.decode("utf-8", "replace"))
