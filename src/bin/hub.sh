@@ -871,7 +871,11 @@ do_update(){ # $1 = 模块 id（后台执行）
     printf '{"running":false,"ok":false,"err":"temp_unavailable","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
     return 1
   fi
-  _upd_cleanup(){ rm -rf "$dir" 2>/dev/null; rmdir "$_upd_base" 2>/dev/null; }
+  _upd_cleanup(){
+    rm -rf "$dir" 2>/dev/null
+    rmdir "$_upd_base" 2>/dev/null
+    rm -rf /sdcard/Download/hidehub_updates 2>/dev/null
+  }
   trap '_upd_cleanup' 0
   trap '_upd_cleanup; exit 129' HUP
   trap '_upd_cleanup; exit 130' INT
