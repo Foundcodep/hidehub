@@ -298,8 +298,8 @@ window.addEventListener("load", _e2e);
 setTimeout(_e2e, 400);
 setTimeout(_e2e, 1200);
 var HUB = "/data/adb/modules/hidehub/bin/hub.sh";
-var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","nomount"];
-var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],fuckgetpriority:["U","u"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"]};
+var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge"];
+var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"]};
 var S = {data:null,busy:false,upd:null,updState:"idle",updAt:0,updErr:"",subs:null};
 var _updStage = {};
 var _updMark = {};
@@ -607,15 +607,16 @@ function renderSubs(){
     return;
   }
   if(!d || !d.items){ box.innerHTML = '<section class="card"><div class="ver">子模块清单加载中…</div></section>'; return; }
-  var miss = 0, upd = 0;
+  var miss = 0, upd = 0, nomount = null;
   for(var i=0;i<d.items.length;i++){
     if(d.items[i].state === "missing") miss++;
     else if(d.items[i].state === "update") upd++;
+    if(d.items[i].id === "nomount") nomount = d.items[i];
   }
-  // 全部已安装且都是最新 → 整个区块隐藏
-  if(miss + upd === 0){ box.innerHTML = ""; return; }
+  // 全部已安装且都是最新 → 隐藏区块；NoMount 元模块始终保留在子模块区
+  if(miss + upd === 0 && !nomount){ box.innerHTML = ""; return; }
   var h = '<section class="card"><div class="head"><div class="tt"><div class="nm">子模块'+
-    '<span class="sbadge">'+(miss>0 ? miss+' 未安装' : '')+(miss>0&&upd>0 ? ' / ' : '')+(upd>0 ? upd+' 可更新' : '')+'</span>'+
+    '<span class="sbadge">'+(miss>0 ? miss+' 未安装' : '')+(miss>0&&upd>0 ? ' / ' : '')+(upd>0 ? upd+' 可更新' : '')+((miss+upd===0 && nomount) ? '元模块已安装' : '')+'</span>'+
     '</div><div class="ver">下载后自动交给管理器刷入；已装同名模块会比对版本</div></div></div>';
   h += '<div class="acts">';
   if(miss > 0) h += '<div class="btn primary" data-submode="miss">全部安装（'+miss+'）</div>';
@@ -623,14 +624,14 @@ function renderSubs(){
   h += '</div>';
   for(var j=0;j<d.items.length;j++){
     var it = d.items[j];
-    if(it.state === "latest") continue;
-    var label = it.state === "missing" ? "下载安装" : "更新";
+    if(it.state === "latest" && it.id !== "nomount") continue;
+    var label = it.state === "missing" ? "下载安装" : (it.state === "update" ? "更新" : "已安装");
     var desc = it.state === "missing"
       ? ("未安装 · 安装 "+esc(it.ver||("v"+it.vc)))
-      : ("已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc)));
+      : (it.state === "update" ? ("已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc))) : ("元模块 · 管理器列表已隐藏 · "+esc(it.ver||("v"+it.vc))));
     h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":"↑")+'</div>'+
       '<div class="tt"><div class="nm">'+esc(it.name)+'</div><div class="ver">'+desc+'</div></div>'+
-      '<div class="btn primary" data-subact="'+esc(it.id)+'">'+label+'</div></div>';
+      (it.state === "latest" ? '<div class="chip">已安装</div>' : '<div class="btn primary" data-subact="'+esc(it.id)+'">'+label+'</div>')+'</div>';
   }
   h += '</section>';
   box.innerHTML = h;
@@ -1372,12 +1373,6 @@ function renderCfg(){
   h+='<section class="card cfgsec"><div class="nm">HMA 隐藏规则</div><div class="ver" style="white-space:normal">使用包内 hma_config.json，当前约 '+esc(String(hr))+' 条</div>';
   h+='<div class="acts"><button class="btn" type="button" data-hma-reload="1">重新导入包内 HMA 规则</button><button class="btn" type="button" data-open="hma_oss_zygisk">打开 HMA App</button></div></section>';
 
-  var ku=c.killuid||{enabled:"0",apps:[]};
-  h+='<section class="card cfgsec"><div class="nm">Kill UID Seccomp</div>';
-  h+=ckRow("killuid","enabled","启用目标包名配置",ku.enabled);
-  h+=areaList("killuid","目标包名（一行一个）",(ku.apps||[]).join("\n"),4);
-  h+='<div class="hint">需要 Kill UID Seccomp 模块；未安装时应用会跳过。</div></section>';
-
   h+='<section class="card cfgsec"><div class="nm">防扫盘 FuseHide</div>';
   h+=areaList("fusehide","启用隐藏的应用包名（一行一个）",(c.fusehide||[]).join("\n"),4);
   h+='<div class="hint">刷入时只合并勾选，不会覆盖 FuseHide App 里的其它设置。</div></section>';
@@ -1430,7 +1425,7 @@ function collectCfg(){
     var le=ls[i], name=le.getAttribute("data-list"), arr=[];
     var parts=String(le.value||"").split(/\r?\n/);
     for(var q=0;q<parts.length;q++){ var v=parts[q].replace(/^\s+|\s+$/g,""); if(v) arr.push(v); }
-    var oa=name==="killuid"?((CFG.killuid&&CFG.killuid.apps)||[]):(CFG.fusehide||[]);
+    var oa=(CFG.fusehide||[]);
     if(arr.join("\n")!==oa.join("\n")) lists[name]=arr.join("\n");
   }
   return {lines:lines,lists:lists};

@@ -10,6 +10,7 @@ fi
 [ -d "$MODDIR/payload" ] || { echo "! 缺少 payload，模块可能已损坏"; exit 1; }
 # 恢复可能被隐藏的模块，保证本包装好即可用
 for _rd in /data/adb/modules/*; do
+  [ "$(basename "$_rd")" = "nomount" ] && continue
   [ -f "$_rd/module.prop.hide" ] && mv -f "$_rd/module.prop.hide" "$_rd/module.prop" 2>/dev/null
 done
 
@@ -30,7 +31,7 @@ fi
 
 
 # 只隐藏这些模块（面板 + Zygisk Next 保持显示；它们的脚本由本模块接管）
-for _id in hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone fgetpriority-next UFCS zygisk_lsposed YHGames; do
+for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone fgetpriority-next UFCS zygisk_lsposed YHGames; do
   _d=/data/adb/modules/$_id
   [ -d "$_d" ] || continue
   [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
@@ -38,6 +39,12 @@ done
 # Zygisk Next 必须显示
 if [ -f /data/adb/modules/zygisksu/module.prop.hide ]; then
   mv -f /data/adb/modules/zygisksu/module.prop.hide /data/adb/modules/zygisksu/module.prop 2>/dev/null
+fi
+# NoMount 元模块：保持软链有效，隐藏管理器列表条目
+_nmd=/data/adb/modules/nomount
+if [ -d "$_nmd" ]; then
+  ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
+  [ -f "$_nmd/module.prop" ] && mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
 fi
 
 echo "- 自动配置已重新执行完成（部分项重启后生效）"

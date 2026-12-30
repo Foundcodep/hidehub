@@ -182,7 +182,7 @@ say "· 子模块请在面板里安装：打开「一键隐藏」→「子模块
 say "  （已装同名模块会比对版本：版本相同跳过，版本较新提示可更新）"
 
 # ---------- 4. 隐藏子模块 + 收尾 ----------
-HIDE_IDS="hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames"
+HIDE_IDS="hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames"
 for _hid in $HIDE_IDS; do
   _d=/data/adb/modules/$_hid
   [ -d "$_d" ] || continue
@@ -192,15 +192,13 @@ done
 [ -f /data/adb/modules/zygisksu/module.prop.hide ] && mv -f /data/adb/modules/zygisksu/module.prop.hide /data/adb/modules/zygisksu/module.prop 2>/dev/null
 say "· 子模块已设为隐藏（Zygisk Next 保持显示）"
 
-# Strongbox重构版（nomount / 元模块）例外：保持显示在管理器列表
+# NoMount 元模块：保留 /data/adb/metamodule 软链，隐藏管理器模块列表条目
 _nmd=/data/adb/modules/nomount
-if [ -f "$_nmd/module.prop.hide" ] && [ ! -f "$_nmd/module.prop" ]; then
-  mv -f "$_nmd/module.prop.hide" "$_nmd/module.prop" 2>/dev/null
-fi
 rm -f /data/adb/hidehub/hidden.nomount 2>/dev/null
 if [ -d "$_nmd" ]; then
   ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
-  say "· NoMount 元模块已就位（/data/adb/metamodule → $_nmd）"
+  [ -f "$_nmd/module.prop" ] && mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
+  say "· NoMount 元模块已就位并隐藏（/data/adb/metamodule → $_nmd）"
 fi
 
 # RKP 配置（模块未装时仅留空配置）

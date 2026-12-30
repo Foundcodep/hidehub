@@ -13,7 +13,7 @@
 https://v6.52n.cc:8005/sd/hidehub/update.json
 
 主模块 ZIP
-https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.50.zip
+https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.51.zip
 
 子模块清单
 https://v6.52n.cc:8005/sd/hidehub/subs/manifest.json
@@ -69,7 +69,7 @@ python3 tools/upload_openlist.py \
   --target-dir /hidehub \
   --public-base https://v6.52n.cc:8005/sd/hidehub \
   --share-root /hidehub \
-  update.json hidehub-v1.50.zip
+  update.json hidehub-v1.51.zip
 ```
 
 - `--target-dir`：OpenList API 路径，相对账号 BasePath。
@@ -106,9 +106,9 @@ python3 tools/upload_openlist.py --target-dir /hidehub/subs \
 
 1. 修改 `src/module.prop` 的 `version`、`versionCode`，构建并测试。
 2. 提交并推送 `main`。
-3. 打并推送 tag（例如 `v1.50`）。
+3. 打并推送 tag（例如 `v1.51`）。
 4. `.github/workflows/release.yml` 自动：
-   - 构建 `hidehub-v1.50.zip`；
+   - 构建 `hidehub-v1.51.zip`；
    - 生成 `update.json`，`zipUrl` 指向 OpenList 固定地址；
    - 上传 ZIP 和 `update.json` 到 `/hidehub`，匿名校验；
    - 创建 GitHub Release 备份。
@@ -116,10 +116,10 @@ python3 tools/upload_openlist.py --target-dir /hidehub/subs \
 本地手工发版：
 
 ```bash
-python3 tools/build_zip.py --src src --out hidehub-v1.50.zip
-python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.50 \
-  --zip hidehub-v1.50.zip \
-  --zip-url https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.50.zip \
+python3 tools/build_zip.py --src src --out hidehub-v1.51.zip
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.51 \
+  --zip hidehub-v1.51.zip \
+  --zip-url https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.51.zip \
   --out update.json
 ```
 

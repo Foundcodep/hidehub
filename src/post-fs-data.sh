@@ -38,16 +38,19 @@ if [ -f "$_zn/module.prop.hide" ] && [ ! -f "$_zn/module.prop" ]; then
   echo "pf zygisksu recovered and restored" >>"$LOG"
 fi
 
-# Strongbox重构版（nomount / 元模块）：不隐藏、不进面板卡片，保持显示在管理器列表；
-# 它的 post-fs-data / boot-completed 由 KSU 自己执行，本模块不再接管
-if [ -f "$M/nomount/module.prop.hide" ] && [ ! -f "$M/nomount/module.prop" ]; then
-  mv -f "$M/nomount/module.prop.hide" "$M/nomount/module.prop" 2>/dev/null
-  chown 0:0 "$M/nomount/module.prop" 2>/dev/null
-  chmod 0644 "$M/nomount/module.prop" 2>/dev/null
-  echo "pf nomount restored (kept visible)" >>"$LOG"
+# NoMount 元模块：KernelSU 先通过 /data/adb/metamodule 软链定位，保留软链即可；
+# 隐藏 module.prop，让管理器模块列表不显示，面板子模块区仍可管理/更新。
+_nmd=$M/nomount
+if [ -d "$_nmd" ]; then
+  ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
+  if [ -f "$_nmd/module.prop" ]; then
+    [ -f "$_nmd/module.prop.bak" ] || cp -f "$_nmd/module.prop" "$_nmd/module.prop.bak" 2>/dev/null
+    mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
+  fi
+  echo "pf nomount hidden (metamodule symlink kept)" >>"$LOG"
 fi
 rm -f "$STATE/hidden.nomount" 2>/dev/null
-for id in fuckgetpriority zygisk_fusehide hma_oss_zygisk susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed; do
+for id in zygisk_fusehide hma_oss_zygisk susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed; do
   d=$M/$id
   [ -d "$d" ] || continue
   [ -f "$d/module.prop.hide" ] || continue

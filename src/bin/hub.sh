@@ -431,6 +431,14 @@ snap_write(){
 }
 
 cmd_status(){
+  # NoMount 元模块只保留 /data/adb/metamodule 软链和自身目录，不暴露给管理器模块列表
+  if [ -d "$M/nomount" ]; then
+    ln -sfn "$M/nomount" /data/adb/metamodule 2>/dev/null
+    if [ -f "$M/nomount/module.prop" ]; then
+      [ -f "$M/nomount/module.prop.bak" ] || cp -f "$M/nomount/module.prop" "$M/nomount/module.prop.bak" 2>/dev/null
+      mv -f "$M/nomount/module.prop" "$M/nomount/module.prop.hide" 2>/dev/null
+    fi
+  fi
   case "${1:-}" in
     force) MGR_HINT=""; _force=force ;;
     *) MGR_HINT="${1:-}"; _force="${2:-}" ;;
@@ -447,7 +455,7 @@ cmd_status(){
   fi
 
   # 维护：只隐藏这些模块（面板 + Zygisk Next 保持显示）
-  for _id in hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames; do
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
@@ -478,8 +486,8 @@ status_json(){
   _root=false
   [ "$(id -u 2>/dev/null)" = "0" ] && _root=true
   printf '{"ok":true,"mgr":"%s","root":%s,"items":[' "$(json_esc "$(detect_mgr)")" "$_root"
-  # 固定顺序：HMA、Kill UID、fgetpriority、新模块，然后其余有界面的模块
-  for id in hma_oss_zygisk fuckgetpriority fgetpriority-next zygisk_lsposed UFCS; do
+  # 固定顺序：HMA、fgetpriority、新模块，然后其余有界面的模块
+  for id in hma_oss_zygisk fgetpriority-next zygisk_lsposed UFCS; do
     d=$M/$id
     [ -d "$d" ] || continue
     [ "$first" = 1 ] || printf ','
@@ -489,7 +497,7 @@ status_json(){
   for d in "$M"/*; do
     { [ -f "$d/module.prop" ] || [ -f "$d/module.prop.hide" ]; } || continue
     id=${d##*/}
-    case "$id" in hma_oss_zygisk|fuckgetpriority|fgetpriority-next|zygisk_lsposed|UFCS|hidehub|susfs_guard_lkm|nomount) continue ;; esac
+    case "$id" in hma_oss_zygisk|fgetpriority-next|zygisk_lsposed|UFCS|hidehub|susfs_guard_lkm|nomount) continue ;; esac
     [ "$first" = 1 ] || printf ','
     first=0
     item_json "$d"
@@ -917,6 +925,16 @@ do_update(){ # $1 = 模块 id（后台执行）
   rm -f "$_ilog.rc" 2>/dev/null
   _tail=$(tail -n 20 "$_ilog" 2>/dev/null | awk 'BEGIN{printf ""}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");printf "%s\\n",$0}')
   if [ "$_rc" = "0" ]; then
+    if [ "$id" = "nomount" ]; then
+      _nmd="$M/nomount"
+      if [ -d "$_nmd" ]; then
+        ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
+        if [ -f "$_nmd/module.prop" ]; then
+          [ -f "$_nmd/module.prop.bak" ] || cp -f "$_nmd/module.prop" "$_nmd/module.prop.bak" 2>/dev/null
+          mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
+        fi
+      fi
+    fi
     printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true,"log":"%s"}\n' \
       "$(json_esc "$ver")" "$latest" "$dest" "$_tail" >"$stf"
     log "update-installed $id $ver"
@@ -1105,11 +1123,6 @@ cmd_cfg_get(){
   printf ',"ksu":'; cfg_kv_json "$CFGDIR/ksu_features.conf"
   printf ',"ksuksu":'; cfg_kv_json "$CFGDIR/ksu_features.ksu.conf"
   printf ',"manager":'; cfg_kv_json "$CFGDIR/manager.conf"
-  _en=$(sed -n 's/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*//p' "$CFGDIR/killuid_config" 2>/dev/null | head -n 1 | tr -d ' \r\t')
-  case "$_en" in 0|1) ;; *) _en=0 ;; esac
-  printf ',"killuid":{"enabled":"%s","apps":' "$_en"
-  cfg_list_json "$CFGDIR/killuid_config"
-  printf '}'
   printf ',"fusehide":'
   cfg_list_json "$CFGDIR/fusehide_apps.conf"
   printf ',"subs":'; cfg_kv_json "$CFGDIR/subs.conf"
@@ -1148,11 +1161,9 @@ cmd_cfg_put(){ # $1 = base64 文本：每行 section<TAB>key<TAB>value
       ksuksu) _f="$CFGDIR/ksu_features.ksu.conf" ;;
       manager) _f="$CFGDIR/manager.conf" ;;
       subs) _f="$CFGDIR/subs.conf" ;;
-      killuid) _f="$CFGDIR/killuid_config" ;;
       *) _err="bad_section"; break ;;
     esac
     case "$_key" in ''|*[!A-Za-z0-9_]*) _err="bad_key"; break ;; esac
-    if [ "$_sec" = "killuid" ] && [ "$_key" != "enabled" ]; then _err="bad_key"; break; fi
     case "$_val" in *\\*|*\"*) _err="bad_value"; break ;; esac
     if [ "${#_val}" -gt 2048 ]; then _err="too_long"; break; fi
     cfg_kv_set "$_f" "$_key" "$_val" || { _err="write"; break; }
@@ -1163,9 +1174,9 @@ cmd_cfg_put(){ # $1 = base64 文本：每行 section<TAB>key<TAB>value
   printf '{"ok":true,"n":%s}\n' "$_n"
 }
 
-cmd_cfg_listput(){ # $1=killuid|fusehide  $2=base64 包名列表
+cmd_cfg_listput(){ # $1=fusehide  $2=base64 包名列表
   _name=${1:-}; _b64=${2:-}
-  case "$_name" in killuid|fusehide) ;; *) echo '{"ok":false,"err":"bad_list"}'; return 1 ;; esac
+  case "$_name" in fusehide) ;; *) echo '{"ok":false,"err":"bad_list"}'; return 1 ;; esac
   [ -n "$_b64" ] || { echo '{"ok":false,"err":"empty"}'; return 1; }
   _tmp="$STATE/.cfglist.$$"
   _out="$STATE/.cfglist.out.$$"
@@ -1180,13 +1191,7 @@ cmd_cfg_listput(){ # $1=killuid|fusehide  $2=base64 包名列表
     printf '%s\n' "$_l" >> "$_out"
   done < "$_tmp"
   if [ -n "$_bad" ]; then rm -f "$_tmp" "$_out"; printf '{"ok":false,"err":"%s"}\n' "$(json_esc "$_bad")"; return 1; fi
-  if [ "$_name" = "killuid" ]; then
-    _en=$(sed -n 's/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*//p' "$CFGDIR/killuid_config" 2>/dev/null | head -n 1 | tr -d ' \r\t')
-    case "$_en" in 0|1) ;; *) _en=1 ;; esac
-    { printf 'enabled=%s\n' "$_en"; cat "$_out"; } > "$CFGDIR/killuid_config.tmp.$$" && mv -f "$CFGDIR/killuid_config.tmp.$$" "$CFGDIR/killuid_config"
-  else
-    cp -f "$_out" "$CFGDIR/fusehide_apps.conf"
-  fi
+  cp -f "$_out" "$CFGDIR/fusehide_apps.conf"
   rm -f "$_tmp" "$_out"
   echo '{"ok":true}'
 }

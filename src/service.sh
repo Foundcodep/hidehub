@@ -5,13 +5,18 @@ STATE=/data/adb/hidehub
 LOG=$STATE/boot.log
 mkdir -p "$STATE" 2>/dev/null
 [ -e "$M/hidehub/disable" ] && exit 0
-# Strongbox重构版（nomount / 元模块）：保持显示在管理器列表，不再收起
-if [ -f "$M/nomount/module.prop.hide" ] && [ ! -f "$M/nomount/module.prop" ]; then
-  mv -f "$M/nomount/module.prop.hide" "$M/nomount/module.prop" 2>/dev/null
+# NoMount 元模块：保留软链，隐藏管理器列表条目
+_nmd=$M/nomount
+if [ -d "$_nmd" ]; then
+  ln -sfn "$_nmd" /data/adb/metamodule 2>/dev/null
+  if [ -f "$_nmd/module.prop" ]; then
+    [ -f "$_nmd/module.prop.bak" ] || cp -f "$_nmd/module.prop" "$_nmd/module.prop.bak" 2>/dev/null
+    mv -f "$_nmd/module.prop" "$_nmd/module.prop.hide" 2>/dev/null
+  fi
 fi
 rm -f "$STATE/hidden.nomount" 2>/dev/null
 echo "svc $(date +%H:%M:%S) start" >>"$LOG"
-for id in fuckgetpriority zygisk_fusehide hma_oss_zygisk zygisksu susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
+for id in zygisk_fusehide hma_oss_zygisk zygisksu susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
   d=$M/$id
   [ -d "$d" ] || continue
   if [ ! -f "$STATE/hidden.$id" ] && [ ! -f "$d/module.prop.hide" ]; then continue; fi
@@ -41,12 +46,12 @@ done
 
 (
   sleep 5
-  for _id in hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
     _d=$M/$_id
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
   sleep 15
-  for _id in hma_oss_zygisk fuckgetpriority zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto susfs_guard_lkm fgetpriority-next UFCS zygisk_lsposed YHGames; do
     _d=$M/$_id
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done

@@ -5,9 +5,8 @@
 #
 #  这里做的事情：
 #    1) 按顺序强制覆盖安装子模块（不看本机版本，包内为准）
-#    4) 写入 Kill UID Seccomp 包名清单
-#    5) 写入 HMA-OSS 隐藏配置 config.json
-#    6) 写入 Zygisk Next 设置（zynext.conf）
+#    4) 写入 HMA-OSS 隐藏配置 config.json
+#    5) 写入 Zygisk Next 设置（zynext.conf）
 #  本模块含开机脚本，用于接管已隐藏子模块的 post-fs-data / service。
 # ============================================================
 
@@ -15,9 +14,6 @@ AIN_MODID=hidehub
 AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/last-run.log
 AIN_TS=$(date +%Y%m%d-%H%M%S)
-
-AIN_KID_MOD=/data/adb/modules/fuckgetpriority
-AIN_KID_STORE=/data/adb/fuckgetpriority
 
 AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge nomount"
 AIN_FAILED=""
@@ -85,7 +81,6 @@ ain_label() {
 	case "$1" in
 		zygisksu)        echo "Zygisk Next" ;;
 		hma_oss_zygisk)  echo "HMA-OSS Zygisk" ;;
-		fuckgetpriority) echo "Kill UID Seccomp" ;;
 		zygisk_fusehide) echo "Zygisk-FuseHide" ;;
 		fgetpriority-next) echo "fgetpriority-next" ;;
 		UFCS)            echo "充电加速" ;;
@@ -175,6 +170,19 @@ ain_install_zip() {
 		/data/adb/apd module install "$1" >>"$AIN_LOG" 2>&1 && return 0
 	fi
 	return 1
+}
+
+ain_hide_nomount() {
+	_nm=/data/adb/modules/nomount
+	[ -d "$_nm" ] || return 0
+	# KernelSU 会先读取 /data/adb/metamodule 软链，再回退搜索 module.prop。
+	# 保留软链即可继续运行元模块，同时把 module.prop 隐藏，管理器列表不再显示它。
+	ln -sfn "$_nm" /data/adb/metamodule 2>/dev/null
+	if [ -f "$_nm/module.prop" ]; then
+		[ -f "$_nm/module.prop.bak" ] || cp -f "$_nm/module.prop" "$_nm/module.prop.bak" 2>/dev/null
+		mv -f "$_nm/module.prop" "$_nm/module.prop.hide" 2>/dev/null
+	fi
+	return 0
 }
 
 # ------------------------------------------------------------
@@ -343,11 +351,6 @@ ain_install_subs() {
 	for ain_id in $AIN_SUBS; do
 		ain_name=$(ain_label "$ain_id")
 
-		if [ "$ain_id" = "fuckgetpriority" ] && [ "$AIN_API" -lt 33 ] 2>/dev/null; then
-			ain_echo "  - $ain_name：需要 Android 13+，本机跳过"
-			continue
-		fi
-
 		if ! ain_get_sub_zip "$ain_id"; then
 			ain_echo "  ! $ain_name：获取安装包失败（网络或清单异常）"
 			AIN_FAILED="$AIN_FAILED $ain_id"
@@ -378,46 +381,14 @@ ain_install_subs() {
 		if ain_install_zip "$ain_zip"; then
 			ain_echo "  ✓ $ain_name 已安装"
 			if [ "$ain_id" = "nomount" ]; then
-				# 元模块：NoMount 必须保持显示，并指向 /data/adb/metamodule
-				if [ -f "/data/adb/modules/nomount/module.prop.hide" ] && [ ! -f "/data/adb/modules/nomount/module.prop" ]; then
-					mv -f "/data/adb/modules/nomount/module.prop.hide" "/data/adb/modules/nomount/module.prop" 2>/dev/null
-				fi
-				if [ -d /data/adb/modules/nomount ]; then
-					ln -sfn /data/adb/modules/nomount /data/adb/metamodule 2>/dev/null
-					ain_echo "  ✓ 已启用为元模块（/data/adb/metamodule）"
-				fi
+				ain_hide_nomount
+				ain_echo "  ✓ 已启用元模块（/data/adb/metamodule），并从管理器列表隐藏"
 			fi
 		else
 			ain_echo "  ✗ $ain_name 安装失败"
 			AIN_FAILED="$AIN_FAILED $ain_id"
 		fi
 	done
-	return 0
-}
-
-# ------------------------------------------------------------
-# 包名：Kill UID Seccomp
-# ------------------------------------------------------------
-ain_apply_killuid() {
-	ain_src="$AIN_PAYLOAD/config/killuid_config"
-	[ -f "$ain_src" ] || { ain_echo "  ! 缺少 killuid_config"; return 1; }
-	[ -d "$AIN_KID_MOD" ] || { ain_echo "  ! Kill UID Seccomp 未安装，跳过"; return 1; }
-
-	mkdir -p "$AIN_KID_STORE" 2>/dev/null
-	if [ -f "$AIN_KID_STORE/config" ] && ! cmp -s "$ain_src" "$AIN_KID_STORE/config"; then
-		cp -f "$AIN_KID_STORE/config" "$AIN_KID_STORE/config.bak.$AIN_TS" 2>/dev/null
-		ain_log "  旧 killuid config -> config.bak.$AIN_TS"
-	fi
-
-	cp -f "$ain_src" "$AIN_KID_STORE/config" || return 1
-	ain_perm "$AIN_KID_STORE/config" 0:0 0600 adb_data_file
-
-	# 让模块自己校验并把配置渲染到模块目录
-	sh "$AIN_KID_MOD/control.sh" status >/dev/null 2>&1 ||
-		sh "$AIN_KID_MOD/control.sh" init >/dev/null 2>&1
-
-	AIN_KILLUID_N=$(tail -n +2 "$ain_src" 2>/dev/null | grep -c '[^[:space:]]')
-	[ -n "$AIN_KILLUID_N" ] || AIN_KILLUID_N=0
 	return 0
 }
 
@@ -959,13 +930,6 @@ ain_apply_config() {
 		ain_echo "  ! 春秋 App Profile 清理失败"
 	fi
 
-	ain_echo "- 写入 Kill UID Seccomp 包名"
-	if ain_apply_killuid; then
-		ain_echo "  ✓ 已写入 ${AIN_KILLUID_N:-0} 个目标包名"
-	else
-		ain_echo "  ✗ Kill UID 包名写入失败"
-	fi
-
 	ain_echo "- 写入 HMA-OSS 隐藏配置"
 	if ain_apply_hma; then
 		ain_echo "  ✓ 已写入约 ${AIN_HMA_N:-0} 条隐藏规则"
@@ -1021,6 +985,9 @@ ain_apply_config() {
 	else
 		ain_echo "  - 跳过（SUSFS 管理器未安装）"
 	fi
+
+	# NoMount 仍由 /data/adb/metamodule 软链识别；不把 module.prop 暴露给管理器列表
+	ain_hide_nomount
 
 	return 0
 }
