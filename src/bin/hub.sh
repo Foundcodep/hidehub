@@ -617,7 +617,13 @@ man_to_json(){ # $1=单行 JSON $2=输出 update.json
 	_c=$(man_num "$1" versionCode)
 	_u=$(man_field "$1" url)
 	[ -n "${_u:-}" ] || return 1
-	printf '{"version":"%s","versionCode":%s,"zipUrl":"%s"}\n' "$(json_esc "$_v")" "${_c:-0}" "$(json_esc "$_u")" > "$2"
+	if [ "$(man_num "$1" size)" -gt 47000000 ] 2>/dev/null; then
+		printf '{"version":"%s","versionCode":%s,"zipUrl":"%s","size":%s,"sha256":"%s","parts":%s}\n' \
+			"$(json_esc "$_v")" "${_c:-0}" "$(json_esc "$_u")" "$(man_num "$1" size)" "$(man_field "$1" sha256)" \
+			"$(printf '%s' "$1" | sed -n 's/.*"parts":\[\([^]]*\)\].*/[\1]/p')" > "$2"
+	else
+		printf '{"version":"%s","versionCode":%s,"zipUrl":"%s"}\n' "$(json_esc "$_v")" "${_c:-0}" "$(json_esc "$_u")" > "$2"
+	fi
 }
 subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
 	_did=$1; _dout=$2
@@ -634,7 +640,30 @@ subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
 	[ -n "$_du" ] || return 1
 	mkdir -p "${_dout%/*}" 2>/dev/null
 	_dtmp="${_dout}.part.$$"
-	if http_fetch "$_du" "$_dtmp" 300 && unzip -t "$_dtmp" >/dev/null 2>&1; then
+	_dsize=$(man_num "$_dln" size)
+	_dsha=$(man_field "$_dln" sha256)
+	_dsb=$(subs_conf base)
+	_dparts=$(printf '%s' "$_dln" | sed -n 's/.*"parts":\[\([^]]*\)\].*/\1/p' | sed 's/[",]/ /g; s/  */ /g; s/^ //; s/ $//')
+	if [ -n "${_dparts:-}" ] && [ "${_dsize:-0}" -gt 47000000 ] 2>/dev/null; then
+		rm -f "$_dtmp" 2>/dev/null
+		for _dn in $_dparts; do
+			_dp="${_dsb%/}/$_dn"
+			_dpt="${_dtmp}.${_dn##*/}.dl"
+			if ! http_fetch "$_dp" "$_dpt" 300 || [ ! -s "$_dpt" ]; then rm -f "$_dpt" "$_dtmp"; return 1; fi
+			cat "$_dpt" >> "$_dtmp" 2>/dev/null || { rm -f "$_dpt" "$_dtmp"; return 1; }
+			rm -f "$_dpt" 2>/dev/null
+		done
+	elif ! http_fetch "$_du" "$_dtmp" 300; then
+		rm -f "$_dtmp"; return 1
+	fi
+	if [ -n "${_dsize:-}" ] && [ "$_dsize" -gt 0 ] 2>/dev/null && [ "$(stat -c %s "$_dtmp" 2>/dev/null)" != "$_dsize" ]; then
+		rm -f "$_dtmp"; return 1
+	fi
+	if [ -n "${_dsha:-}" ]; then
+		_dgot=$(sha256sum "$_dtmp" 2>/dev/null | cut -d' ' -f1)
+		[ "$_dgot" = "$_dsha" ] || { rm -f "$_dtmp"; return 1; }
+	fi
+	if unzip -t "$_dtmp" >/dev/null 2>&1; then
 		if mv -f "$_dtmp" "$_dout" 2>/dev/null; then return 0; fi
 	fi
 	rm -f "$_dtmp" 2>/dev/null
@@ -832,23 +861,28 @@ do_update(){ # $1 = 模块 id（后台执行）
   dir=/sdcard/Download/hidehub_updates
   mkdir -p "$dir" 2>/dev/null
   dest=$dir/$id-$latest.zip
+  zparts=$(sed -n 's/.*"parts"[ ]*:[ ]*\[\([^]]*\)\].*/\1/p' "$tmp" | head -1 | sed 's/[",]/ /g; s/  */ /g; s/^ //; s/ $//')
+  zsize=$(sed -n 's/.*"size"[ ]*:[ ]*\([0-9][0-9]*\).*/\1/p' "$tmp" | head -1)
+  zsha=$(sed -n 's/.*"sha256"[ ]*:[ ]*"\([^"]*\)".*/\1/p' "$tmp" | head -1)
+  [ -n "${zsize:-}" ] || zsize=0
 
   # 期望大小（HEAD，跟随重定向），用于进度百分比
-  total=""
-  if command -v curl >/dev/null 2>&1; then
+  total="$zsize"
+  if [ "$zsize" = "0" ] && command -v curl >/dev/null 2>&1; then
     total=$(curl -sIL --max-time 20 --connect-timeout 8 "$zurl" 2>/dev/null | sed -n 's/^[Cc]ontent-[Ll]ength:[[:space:]]*//p' | tail -1 | tr -d '\r ')
   fi
   case "$total" in ''|*[!0-9]*) total=0 ;; esac
 
   printf '{"running":true,"stage":"download","ver":"%s","latest":%s,"pct":0,"got":0,"total":%s}\n' "$(json_esc "$ver")" "$latest" "$total" >"$stf"
 
-  # 单次直连下载：后台客户端 + 轮询文件大小写进度
-  dl_try(){
-    rm -f "$dest"
+  # 单个文件下载：后台客户端 + 轮询已写入大小
+  dl_fetch(){
+    _dfurl=$1; _dfout=$2; _dfbase=$3
+    rm -f "$_dfout"
     if command -v curl >/dev/null 2>&1; then
-      curl -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$zurl" -o "$dest" >/dev/null 2>&1 &
+      curl -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$_dfurl" -o "$_dfout" >/dev/null 2>&1 &
     elif [ -x "$MODDIR/bin/curl" ]; then
-      "$MODDIR/bin/curl" -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$zurl" -o "$dest" >/dev/null 2>&1 &
+      "$MODDIR/bin/curl" -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$_dfurl" -o "$_dfout" >/dev/null 2>&1 &
     else
       _w=""
       for _wb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
@@ -856,11 +890,12 @@ do_update(){ # $1 = 模块 id（后台执行）
       done
       [ -n "$_w" ] || command -v wget >/dev/null 2>&1 && [ -z "$_w" ] && _w="wget"
       [ -n "$_w" ] || return 1
-      $_w -q -T 900 -O "$dest" "$zurl" >/dev/null 2>&1 &
+      $_w -q -T 900 -O "$_dfout" "$_dfurl" >/dev/null 2>&1 &
     fi
     cpid=$!
     while kill -0 "$cpid" 2>/dev/null; do
-      got=$(stat -c %s "$dest" 2>/dev/null); [ -n "$got" ] || got=0
+      _dfgot=$(stat -c %s "$_dfout" 2>/dev/null); [ -n "$_dfgot" ] || _dfgot=0
+      got=$((_dfbase + _dfgot))
       pct=0
       if [ "$total" -gt 0 ] 2>/dev/null; then
         pct=$((got * 100 / total))
@@ -870,16 +905,40 @@ do_update(){ # $1 = 模块 id（后台执行）
       sleep 1
     done
     wait "$cpid" 2>/dev/null; rc=$?
-    got=$(stat -c %s "$dest" 2>/dev/null); [ -n "$got" ] || got=0
     [ "$rc" -eq 0 ] || return 1
-    [ "$got" -gt 0 ] || return 1
-    # 完整性校验：截断的包一律重试（之前就是下了一半还当成功）
-    unzip -t "$dest" >/dev/null 2>&1 || return 1
-    if [ "$total" -gt 0 ] 2>/dev/null && [ "$got" -lt "$total" ]; then return 1; fi
+    _dfgot=$(stat -c %s "$_dfout" 2>/dev/null); [ -n "$_dfgot" ] || _dfgot=0
+    [ "$_dfgot" -gt 0 ] || return 1
     return 0
   }
 
-  if ! dl_try; then
+  if [ -n "$zparts" ]; then
+    rm -f "$dest" "$dest.jp.part" 2>/dev/null
+    _jp_off=0
+    _jp_ok=1
+    for _jp in $zparts; do
+      _jp_url="${zurl%/*}/$_jp"
+      if dl_fetch "$_jp_url" "$dest.jp.part" "$_jp_off"; then
+        cat "$dest.jp.part" >> "$dest" 2>/dev/null || _jp_ok=0
+        _jp_sz=$(stat -c %s "$dest.jp.part" 2>/dev/null); [ -n "$_jp_sz" ] || _jp_sz=0
+        _jp_off=$((_jp_off + _jp_sz))
+      else
+        _jp_ok=0
+      fi
+      rm -f "$dest.jp.part" 2>/dev/null
+      [ "$_jp_ok" = "1" ] || break
+    done
+    got=$_jp_off
+  else
+    if dl_fetch "$zurl" "$dest" 0; then _jp_ok=1; else _jp_ok=0; fi
+    got=$(stat -c %s "$dest" 2>/dev/null); [ -n "$got" ] || got=0
+  fi
+  if [ "$_jp_ok" = "1" ] && [ "$total" -gt 0 ] 2>/dev/null && [ "$got" -ne "$total" ]; then _jp_ok=0; fi
+  if [ "$_jp_ok" = "1" ] && [ -n "$zsha" ]; then
+    _got_sha=$(sha256sum "$dest" 2>/dev/null | cut -d' ' -f1)
+    [ "$_got_sha" = "$zsha" ] || _jp_ok=0
+  fi
+  if [ "$_jp_ok" = "1" ]; then unzip -t "$dest" >/dev/null 2>&1 || _jp_ok=0; fi
+  if [ "$_jp_ok" != "1" ]; then
     printf '{"running":false,"ok":false,"err":"download_failed","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
     return 1
   fi

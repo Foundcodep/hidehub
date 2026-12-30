@@ -275,14 +275,43 @@ ain_dl_sub() { # $1=id $2=目标文件
 	[ -n "$_sline" ] || return 1
 	_surl=$(ain_manifest_field "$_sline" url)
 	_sfile=$(ain_manifest_field "$_sline" file)
+	_sbase=$(ain_subs_conf base)
 	if [ -z "$_surl" ] && [ -n "$_sfile" ]; then
-		_sbase=$(ain_subs_conf base)
 		[ -n "$_sbase" ] && _surl="${_sbase%/}/$_sfile"
 	fi
 	[ -n "$_surl" ] || return 1
 	_stmp="${_sdest}.part.$$"
 	_sc=$(ain_url_candidates "$_surl")
-	if ! ain_get_url "$_stmp" 300 $_sc; then rm -f "$_stmp"; return 1; fi
+	_sz=$(ain_manifest_num "$_sline" size)
+	_sha=$(ain_manifest_field "$_sline" sha256)
+	# 清单位于 <subs>/manifest.json；分段文件与 ZIP 放在同一 base 下。
+	_parts=$(printf '%s' "$_sline" | sed -n 's/.*"parts":\[\([^]]*\)\].*/\1/p' | sed 's/[",]/ /g; s/  */ /g; s/^ //; s/ $//')
+	_join=0
+	if [ -n "${_parts:-}" ] && [ "${_sz:-0}" -gt 47000000 ] 2>/dev/null; then
+		_join=1
+		rm -f "$_stmp" 2>/dev/null
+		for _pn in $_parts; do
+			_pp="${_sbase%/}/$_pn"
+			_pc=$(ain_url_candidates "$_pp")
+			_pt="${_stmp}.${_pn##*/}.dl"
+			if ! ain_get_url "$_pt" 300 $_pc || [ ! -s "$_pt" ]; then
+				rm -f "$_pt" "$_stmp" 2>/dev/null
+				return 1
+			fi
+			cat "$_pt" >> "$_stmp" 2>/dev/null || { rm -f "$_pt" "$_stmp"; return 1; }
+			rm -f "$_pt" 2>/dev/null
+		done
+	else
+		rm -f "$_stmp" 2>/dev/null
+		if ! ain_get_url "$_stmp" 300 $_sc; then rm -f "$_stmp"; return 1; fi
+	fi
+	if [ -n "${_sz:-}" ] && [ "$_sz" -gt 0 ] 2>/dev/null && [ "$(stat -c %s "$_stmp" 2>/dev/null)" != "$_sz" ]; then
+		rm -f "$_stmp"; return 1
+	fi
+	if [ -n "${_sha:-}" ]; then
+		_got=$(sha256sum "$_stmp" 2>/dev/null | cut -d' ' -f1)
+		[ "$_got" = "$_sha" ] || { rm -f "$_stmp"; return 1; }
+	fi
 	if ! ain_zip_ok "$_stmp"; then rm -f "$_stmp"; return 1; fi
 	_spid=$(ain_uz -p "$_stmp" module.prop 2>/dev/null | sed -n 's/^id=//p' | head -1 | tr -d '\r ')
 	if [ "$_spid" != "$_sid" ]; then rm -f "$_stmp"; return 1; fi

@@ -2,7 +2,7 @@
 
 KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge、A神奇的秘密（SingBox_For_Magisk）和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.52**（versionCode 152）
+- 当前版本：**1.53**（versionCode 153）
 - 主包体积：约 **2.9 MB**（包含面板、配置和精简静态 curl；子模块仍在面板「子模块」区按需下载安装，LSPosed 需手动刷入）
 - 主模块更新源：`https://v6.52n.cc:8005/sd/hidehub/update.json`
 - 子模块清单：`https://v6.52n.cc:8005/sd/hidehub/subs/manifest.json`
@@ -20,7 +20,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 - **面板里装子模块**：刷入只装面板与配置。打开面板后「子模块」区列出全部子模块状态：未安装 → 安装，版本较旧 → 更新，版本相同 → 跳过；也可点「全部安装 / 更新」。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
 - **LSPosed 手动安装**：不在自动安装/自动补装清单内，避免与 HMA 隐藏规则冲突（HMA 模板已移除 `org.lsposed.manager`）；面板仍可显示并打开已装的 LSPosed 管理器。
-- **GitHub Actions 自动同步**：每小时检查一次上游更新，把最新子模块和清单上传到 OpenList 并提交到 `subs/`；推送形如 `v1.52` 的 tag 自动打包、上传主模块与 `update.json` 到 OpenList，同时创建 GitHub Release 备份。
+- **GitHub Actions 自动同步**：每小时检查一次上游更新，把最新子模块和清单上传到 OpenList 并提交到 `subs/`；推送形如 `v1.53` 的 tag 自动打包、上传主模块与 `update.json` 到 OpenList，同时创建 GitHub Release 备份。
 - **开机接管**：开机脚本会恢复 Zygisk Next / LSPosed 的 `module.prop`、补跑它们被隐藏后的脚本，并重新写入 SUSFS 配置，重启后隐藏环境自动生效。
 
 ---
@@ -157,6 +157,7 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
 - `src/module.prop` 的 `updateJson` 指向 `https://v6.52n.cc:8005/sd/hidehub/update.json`。
 - OpenList 后台匿名访客关闭，因此使用账号目录下的**永久公开分享**：分享 ID `hidehub`，目录为账号基础路径下的 `hidehub`。匿名读取入口是 `https://v6.52n.cc:8005/sd/hidehub/`；更新文件始终覆盖到同一位置，地址不变。
 - GitHub Actions 使用仓库 Secrets `OPENLIST_URL`（可选）、`OPENLIST_SHARE_URL`（可选）、`OPENLIST_USERNAME`、`OPENLIST_PASSWORD` 登录并上传。不要把账号密码写入仓库文件。
+- `SingBox_For_Magisk.zip` 单文件约 76 MB，超过当前 OpenList 约 50 MB 的直传限制。GitHub 保留完整 ZIP，Actions 运行时将其切成两个不超过 45 MB 的 `.part` 文件上传；公开清单记录 `parts` 和原 ZIP 的 `sha256`，手机下载后自动拼接、校验并安装。分段文件由 Actions 临时生成，不污染仓库历史。
 - 当前 OpenList 页面显示版本 `v4.2.10`；服务实现的公开分享路径是 `/sd/<分享ID>/...`。NAS 上的 `hidehub/` 目录需与分享对象保持一致。
 
 - 主包更新走 `src/module.prop` 的 `updateJson`：
@@ -171,7 +172,7 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
   {
     "version": "1.50",
     "versionCode": 149,
-    "zipUrl": "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.52.zip"
+    "zipUrl": "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.53.zip"
   }
   ```
 
@@ -187,8 +188,8 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
 3. 打 tag 并推送，GitHub Actions 会自动打包、生成指向 OpenList 的 `update.json`、上传主模块到 NAS，并创建 GitHub Release 备份：
 
    ```bash
-   git tag v1.52
-   git push origin v1.52
+   git tag v1.53
+   git push origin v1.53
    ```
 
 4. 手机面板「更新」即可看到新版本，点更新直接下载并由管理器安装，重启生效。
@@ -196,14 +197,14 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
 手工方式（不跑 Actions）：
 
 ```bash
-python3 tools/build_zip.py --src src --out "hidehub-v1.52.zip"
-python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.52 \
-    --zip "hidehub-v1.52.zip" --zip-url "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.52.zip" \
+python3 tools/build_zip.py --src src --out "hidehub-v1.53.zip"
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.53 \
+    --zip "hidehub-v1.53.zip" --zip-url "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.53.zip" \
     --out update.json
 OPENLIST_USERNAME=你的上传账号 OPENLIST_PASSWORD=你的密码 \
 python3 tools/upload_openlist.py --base-url https://v6.52n.cc:8005 \
     --target-dir /hidehub --public-base https://v6.52n.cc:8005/sd/hidehub \
-    --share-root /hidehub hidehub-v1.52.zip update.json
+    --share-root /hidehub hidehub-v1.53.zip update.json
 ```
 
 `--zip-url` 让 GitHub Release 里的 `update.json` 也指向 OpenList。详细配置见 `tools/README-openlist.md`。

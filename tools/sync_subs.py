@@ -14,7 +14,7 @@
   python3 tools/sync_subs.py           # 检测 + 下载 + 写 manifest
   python3 tools/sync_subs.py --check   # 只报告，不改动文件
 """
-import argparse, json, os, re, shutil, socket, ssl, sys, urllib.parse, urllib.request, zipfile
+import argparse, hashlib, json, os, re, shutil, socket, ssl, sys, urllib.parse, urllib.request, zipfile
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -43,6 +43,8 @@ SUBS_ORDER = [
     "nomount",
 ]
 TOKEN = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+MAX_SINGLE_UPLOAD = 45 * 1024 * 1024
+PARTS_SUFFIX = ".parts"
 
 
 def read_prop(zpath):
@@ -154,6 +156,33 @@ def fetch_zip(url, dest):
         return False
 
 
+def split_parts(path, max_part=MAX_SINGLE_UPLOAD):
+    """Split a large ZIP into deterministic parts for OpenList's 50 MB upload limit."""
+    size = os.path.getsize(path)
+    parent = os.path.dirname(path)
+    base = os.path.basename(path)
+    # Keep parts flat under subs/ so the existing OpenList uploader can use basename targets.
+    for old in sorted(f for f in os.listdir(parent) if f.startswith(base + ".part.")):
+        os.remove(os.path.join(parent, old))
+    if size <= max_part:
+        return []
+    expected = set()
+    with open(path, "rb") as src:
+        index = 0
+        while True:
+            chunk = src.read(max_part)
+            if not chunk:
+                break
+            part_name = "%s.part.%03d" % (base, index)
+            part_path = os.path.join(parent, part_name)
+            if not os.path.isfile(part_path) or os.path.getsize(part_path) != len(chunk):
+                with open(part_path, "wb") as dst:
+                    dst.write(chunk)
+            expected.add(part_name)
+            index += 1
+    return sorted(expected)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--subs-dir", default="subs")
@@ -251,6 +280,9 @@ def main():
 
         file = os.path.basename(path)
         size = os.path.getsize(path)
+        parts = []
+        if not a.check and size > MAX_SINGLE_UPLOAD:
+            parts = split_parts(path)
         entries[mid] = {
             "id": mid,
             "name": prop.get("name") or mid,
@@ -261,6 +293,9 @@ def main():
             "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(file),
             "source": source,
         }
+        if size > MAX_SINGLE_UPLOAD and not a.check:
+            entries[mid]["parts"] = parts
+            entries[mid]["sha256"] = hashlib.sha256(open(path, "rb").read()).hexdigest()
 
     order_rank = {mid: i for i, mid in enumerate(SUBS_ORDER)}
     items = sorted(

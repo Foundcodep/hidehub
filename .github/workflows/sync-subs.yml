@@ -41,18 +41,47 @@ jobs:
           python3 tools/sync_subs.py --base-url "${OPENLIST_SHARE_URL}/subs/"
       - name: Collect changed files
         run: |
-          {
-            echo "subs/manifest.json"
-            if [ "${{ inputs.full_sync }}" = "true" ]; then
-              find subs -maxdepth 1 -name '*.zip' -print
-            else
-              git diff --diff-filter=AMR --name-only HEAD -- 'subs/*.zip'
-              git ls-files --others --exclude-standard -- 'subs/*.zip'
-              if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
-                git diff --diff-filter=AMR --name-only HEAD^ HEAD -- 'subs/*.zip'
-              fi
-            fi
-          } | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done | sort -u > /tmp/openlist-files.txt
+          FULL_SYNC="${{ inputs.full_sync }}" python3 - <<'PY' > /tmp/openlist-files.txt
+          import glob, json, os, subprocess
+          def run(cmd):
+              p = subprocess.run(cmd, text=True, capture_output=True)
+              return p.stdout.splitlines() if p.returncode == 0 else []
+          changed = set()
+          if os.path.isdir('.git'):
+              changed.update(run(['git', 'diff', '--name-only', 'HEAD', '--', 'subs']))
+              changed.update(run(['git', 'ls-files', '--others', '--exclude-standard', '--', 'subs']))
+              if run(['git', 'rev-parse', '--verify', 'HEAD^']):
+                  changed.update(run(['git', 'diff', '--name-only', 'HEAD^', 'HEAD', '--', 'subs']))
+          manifest_path = 'subs/manifest.json'
+          manifest = json.load(open(manifest_path, encoding='utf-8')) if os.path.isfile(manifest_path) else {'items': []}
+          items = {it.get('file'): it for it in manifest.get('items', []) if it.get('file')}
+          out = {manifest_path}
+          full = os.environ.get('FULL_SYNC', '').lower() == 'true'
+          manifest_changed = 'subs/manifest.json' in changed
+          for path in sorted(changed):
+              if path.startswith('subs/') and path.endswith('.zip') and os.path.isfile(path):
+                  item = items.get(os.path.basename(path), {})
+                  parts = item.get('parts') or []
+                  if parts:
+                      out.update('subs/' + p for p in parts if os.path.isfile('subs/' + p))
+                  else:
+                      if os.path.getsize(path) > 50 * 1024 * 1024:
+                          raise SystemExit('large file has no parts: ' + path)
+                      out.add(path)
+          if full:
+              for path in sorted(glob.glob('subs/*.zip')):
+                  item = items.get(os.path.basename(path), {})
+                  parts = item.get('parts') or []
+                  if parts:
+                      out.update('subs/' + p for p in parts if os.path.isfile('subs/' + p))
+                  else:
+                      out.add(path)
+          elif manifest_changed:
+              for item in manifest.get('items', []):
+                  out.update('subs/' + p for p in (item.get('parts') or []) if os.path.isfile('subs/' + p))
+          for path in sorted(out):
+              print(path)
+          PY
           echo "Files to upload:"
           cat /tmp/openlist-files.txt
       - name: Upload changed sub-modules to OpenList
@@ -74,6 +103,7 @@ jobs:
         run: |
           git config user.name "hidehub-sync"
           git config user.email "hidehub-sync@users.noreply.github.com"
+          rm -f subs/*.part.*
           git add subs
           if git diff --cached --quiet; then
             echo "no changes"

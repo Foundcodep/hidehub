@@ -10,7 +10,7 @@
     {"id":"fgetpriority-next","name":"fgetpriority-next","version":"v0.0.18","versionCode":18,"file":"fgetpriority-next.zip","size":539026,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/fgetpriority-next.zip","source":"remote"},
     {"id":"UFCS","name":"充电加速","version":"1.0","versionCode":1,"file":"UFCS.zip","size":998145,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/UFCS.zip","source":"manual"},
     {"id":"dsh-ksu-bridge","name":"DSH Root Bridge","version":"v3.19.0","versionCode":30190,"file":"dsh-ksu-bridge.zip","size":467716,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/dsh-ksu-bridge.zip","source":"remote"},
-    {"id":"SingBox_For_Magisk","name":"A神奇的秘密","version":"20261227_reF1nd-eBPF","versionCode":27,"file":"SingBox_For_Magisk.zip","size":76582747,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/SingBox_For_Magisk.zip","source":"manual"},
+    {"id":"SingBox_For_Magisk","name":"A神奇的秘密","version":"20261227_reF1nd-eBPF","versionCode":27,"file":"SingBox_For_Magisk.zip","size":76582747,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/SingBox_For_Magisk.zip","source":"manual","parts":["SingBox_For_Magisk.zip.part.000","SingBox_For_Magisk.zip.part.001"],"sha256":"8ae3cf2c222ac3cd0128a0a81387e9f9cacea5dac1e59e5aa2fb279e9242a310"},
     {"id":"nomount","name":"NoMount","version":"v2.4.1 (900)","versionCode":900,"file":"nomount.zip","size":829759,"url":"https://v6.52n.cc:8005/sd/hidehub/subs/nomount.zip","source":"remote"}
   ]
 }

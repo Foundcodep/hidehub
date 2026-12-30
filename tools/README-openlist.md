@@ -13,7 +13,7 @@
 https://v6.52n.cc:8005/sd/hidehub/update.json
 
 主模块 ZIP
-https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.52.zip
+https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.53.zip
 
 子模块清单
 https://v6.52n.cc:8005/sd/hidehub/subs/manifest.json
@@ -69,7 +69,7 @@ python3 tools/upload_openlist.py \
   --target-dir /hidehub \
   --public-base https://v6.52n.cc:8005/sd/hidehub \
   --share-root /hidehub \
-  update.json hidehub-v1.52.zip
+  update.json hidehub-v1.53.zip
 ```
 
 - `--target-dir`：OpenList API 路径，相对账号 BasePath。
@@ -106,9 +106,9 @@ python3 tools/upload_openlist.py --target-dir /hidehub/subs \
 
 1. 修改 `src/module.prop` 的 `version`、`versionCode`，构建并测试。
 2. 提交并推送 `main`。
-3. 打并推送 tag（例如 `v1.52`）。
+3. 打并推送 tag（例如 `v1.53`）。
 4. `.github/workflows/release.yml` 自动：
-   - 构建 `hidehub-v1.52.zip`；
+   - 构建 `hidehub-v1.53.zip`；
    - 生成 `update.json`，`zipUrl` 指向 OpenList 固定地址；
    - 上传 ZIP 和 `update.json` 到 `/hidehub`，匿名校验；
    - 创建 GitHub Release 备份。
@@ -116,10 +116,10 @@ python3 tools/upload_openlist.py --target-dir /hidehub/subs \
 本地手工发版：
 
 ```bash
-python3 tools/build_zip.py --src src --out hidehub-v1.52.zip
-python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.52 \
-  --zip hidehub-v1.52.zip \
-  --zip-url https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.52.zip \
+python3 tools/build_zip.py --src src --out hidehub-v1.53.zip
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.53 \
+  --zip hidehub-v1.53.zip \
+  --zip-url https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.53.zip \
   --out update.json
 ```
 
@@ -134,6 +134,8 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.52 \
 - 批量安装逐个等待下载和安装器完成，显示进度和最终成功/跳过/失败列表；遇到异常中断的任务状态可自动识别并允许重试。
 - 子模块清单、`hub.sh` 返回结果和 WebUI 都按固定顺序排序，**NoMount 始终最后**；避免元模块产生待重启标记后拦截其它子模块安装。
 - `SingBox_For_Magisk`（A神奇的秘密）作为子模块纳入 `subs/` 和 OpenList 清单；主面板显示为模块卡片，管理器模块列表隐藏。其 `post-fs-data.sh` 与 `service.sh` 由 hidehub 开机接管，以保留 sing-box 后端、界面和服务。
+- **大包分段**：`SingBox_For_Magisk.zip` 约 76 MB，超过当前 OpenList 约 50 MB 的上传限制。完整 ZIP 留在 GitHub；`sync_subs.py` 在 Actions 运行时按 45 MB 切成 `.part.000`、`.part.001`，清单写入 `parts`、原始 `size` 和 `sha256`。Actions 只上传分段文件和清单，提交前删除临时分段；手机下载拼接后校验 SHA-256、ZIP 完整性和模块 id 再安装。
+- 大包分段字段只在 ZIP 超过 45 MB 时生成。普通子模块仍使用单个 ZIP 地址，不改变现有下载行为。
 - 已删除 GitHub 加速、镜像测速和 `mirror_prefix` 配置；所有下载均直连 OpenList，不再改写 URL。
 - 主包附带 `bin/curl`（Shell 包装器）和 `bin/curl-core`（精简静态 curl 8.11.1 + mbedTLS 3.6.2，约 900 KB），用于兼容 Android BusyBox 无法处理的 ECDSA P-384 证书。包装器补上 Android 系统 DNS 与系统 CA 路径；下载后仍由 Shell 校验 ZIP 和模块 id。
 - curl 只编译 HTTP/HTTPS、TLS 与证书校验，不包含 FTP/SMTP 等协议和大型静态库。它以 musl 静态链接，可在 Android arm64 直接运行。
