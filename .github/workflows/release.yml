@@ -11,36 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Merge latest sub-modules from subs/
-        run: |
-          python3 - <<'PY'
-          import os, shutil, zipfile
-          subs, dst = "subs", "src/payload/modules"
-          if not os.path.isdir(subs):
-              raise SystemExit(0)
-          for fn in sorted(os.listdir(subs)):
-              if not fn.endswith(".zip"):
-                  continue
-              p = os.path.join(subs, fn)
-              try:
-                  with zipfile.ZipFile(p) as z:
-                      if z.testzip() is not None:
-                          continue
-                      raw = z.read("module.prop").decode("utf-8", "replace")
-              except Exception:
-                  continue
-              props = {}
-              for line in raw.splitlines():
-                  if "=" in line:
-                      k, v = line.split("=", 1)
-                      props[k.strip()] = v.strip()
-              mid = fn[:-4]
-              if props.get("id") != mid:
-                  continue
-              os.makedirs(dst, exist_ok=True)
-              shutil.copyfile(p, os.path.join(dst, fn))
-              print("merge", fn, props.get("version"))
-          PY
       - name: Build module zip
         run: |
           VER="${GITHUB_REF_NAME#v}"

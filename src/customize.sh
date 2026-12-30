@@ -150,7 +150,7 @@ else
 fi
 
 # ---------- 3. 子模块 + 配置 ----------
-if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload/modules" ]; then
+if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload" ]; then
   . "$MODPATH/lib.sh"
   AIN_MODID=hidehub
   AIN_STATE_DIR=/data/adb/hidehub
@@ -160,24 +160,33 @@ if [ -f "$MODPATH/lib.sh" ] && [ -d "$MODPATH/payload/modules" ]; then
   { ain_setup_unzip; ain_env_check; } >>"$AIN_LOG" 2>&1
   say "· 环境：Android API ${AIN_API:-?} / $(getprop ro.product.cpu.abi 2>/dev/null)"
 
+  if ain_fetch_subs_manifest; then
+    say "· 已获取子模块清单（GitHub）"
+  else
+    say "! 子模块清单获取失败，尝试使用本地缓存"
+  fi
+
   n=0
   total=0
   for _id in $AIN_SUBS; do total=$((total + 1)); done
-  say "· 安装子模块（$total 个）"
+  say "· 下载并安装子模块（$total 个，从 GitHub 拉取）"
   for _id in $AIN_SUBS; do
     n=$((n + 1))
-    _zip="$AIN_PAYLOAD/modules/$_id.zip"
     _nm=$(ain_label "$_id")
+    printf '  [%s/%s] %s … ' "$n" "$total" "$_nm"
+    if ! ain_get_sub_zip "$_id"; then
+      echo "✗ 获取失败"
+      AIN_FAILED="$AIN_FAILED $_id"
+      continue
+    fi
+    _zip="$AIN_SUB_ZIP"
     _ver=$(ain_payload_ver "$_zip" 2>/dev/null)
     [ -n "$_ver" ] || _ver="?"
-    printf '  [%s/%s] %s %s … ' "$n" "$total" "$_nm" "$_ver"
-    if [ ! -f "$_zip" ]; then
-      echo "跳过（缺包）"
-      AIN_FAILED="$AIN_FAILED $_id"
-    elif ain_install_zip "$_zip" >>"$AIN_LOG" 2>&1; then
-      echo "✓"
+    echo "v$_ver"
+    if ain_install_zip "$_zip" >>"$AIN_LOG" 2>&1; then
+      echo "          ✓ 已安装"
     else
-      echo "✗"
+      echo "          ✗ 安装失败"
       AIN_FAILED="$AIN_FAILED $_id"
     fi
   done

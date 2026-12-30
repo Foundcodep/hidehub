@@ -2,14 +2,15 @@
 """同步子模块包到仓库 subs/ 目录，并生成 subs/manifest.json。
 
 规则：
-  * 有 updateJson 的子模块：查询更新源最新 versionCode，比按 subs/ 现有包（和包内自带版本）新时，
-    下载新包到 subs/；更新源比包内版本旧时保留包内/现有 bundle 版本。
-  * 没有 updateJson 的子模块：把 src/payload/modules/ 里的包复制到 subs/（相当于传到项目目录），
-    后续你手动替换 subs/ 里的 zip 时，下次运行脚本按 zip 内 module.prop 的 versionCode 重新生成清单。
-  * 每次运行生成 subs/manifest.json，供手机面板检测/下载子模块更新。
+  * subs/ 目录是子模块包的唯一存放处（主包不再内置这些 zip）。
+  * 有 updateJson 的子模块：查询更新源 latest versionCode，比 subs/ 现有包新时下载替换；
+    更新源比现有包旧时保持现有包不动。
+  * 没有 updateJson 的子模块：不会自动下载，把新包手动放到 subs/ 同名文件即可，
+    下次运行本脚本会按 zip 内 module.prop 的 versionCode 重新生成清单。
+  * 每次运行生成 subs/manifest.json，供手机安装脚本和面板检测/下载。
 
 用法（在仓库根目录）：
-  python3 tools/sync_subs.py           # 同步 + 写 manifest
+  python3 tools/sync_subs.py           # 检测 + 下载 + 写 manifest
   python3 tools/sync_subs.py --check   # 只报告，不改动文件
 """
 import argparse, json, os, re, shutil, ssl, sys, urllib.parse, urllib.request, zipfile
@@ -22,7 +23,6 @@ DEFAULT_BASE = "https://raw.githubusercontent.com/Foundcodep/hidehub/main/subs/"
 
 
 def read_prop(zpath):
-    """读取 zip 里的 module.prop，返回 dict；损坏/缺失返回 None。"""
     try:
         with zipfile.ZipFile(zpath) as z:
             if z.testzip() is not None:
@@ -88,123 +88,79 @@ def fetch_zip(url, dest):
         return False
 
 
-def vc_of(path):
-    p = read_prop(path) if os.path.isfile(path) else None
-    return int(p.get("versionCode") or 0) if p else -1
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--subs-dir", default="subs")
-    ap.add_argument("--src-dir", default="src/payload/modules")
+    ap.add_argument("--seed-dir", default="src/payload/modules", help="可选：首次缺包时的来源目录")
     ap.add_argument("--base-url", default=DEFAULT_BASE)
     ap.add_argument("--check", action="store_true", help="只报告，不改动文件")
     a = ap.parse_args()
 
-    if not os.path.isdir(a.src_dir):
-        print("找不到", a.src_dir, "（请在仓库根目录运行）")
-        return 1
+    subs = a.subs_dir
     if not a.check:
-        os.makedirs(a.subs_dir, exist_ok=True)
+        os.makedirs(subs, exist_ok=True)
+    else:
+        if not os.path.isdir(subs):
+            print("找不到", subs)
+            return 1
+
+    # 首次：从 seed 目录补齐 subs 里还没有的包
+    if os.path.isdir(a.seed_dir):
+        for fn in sorted(os.listdir(a.seed_dir)):
+            if not fn.endswith(".zip"):
+                continue
+            dst = os.path.join(subs, fn)
+            if not os.path.isfile(dst):
+                if a.check:
+                    print("缺少", fn, "（可用 seed 目录补齐）")
+                else:
+                    shutil.copyfile(os.path.join(a.seed_dir, fn), dst)
+                    print("补齐", fn)
 
     entries = {}
-    zips = sorted(f for f in os.listdir(a.src_dir) if f.endswith(".zip"))
-    for fn in zips:
-        bundle = os.path.join(a.src_dir, fn)
-        bprop = read_prop(bundle)
-        if not bprop:
-            print("跳过损坏的包内文件:", fn)
+    for fn in sorted(f for f in os.listdir(subs) if f.endswith(".zip")):
+        path = os.path.join(subs, fn)
+        prop = read_prop(path)
+        if not prop:
+            print("脚本: 跳过损坏的包", fn)
             continue
-        mid = bprop["id"]
-        bvc = int(bprop.get("versionCode") or 0)
-        target = os.path.join(a.subs_dir, fn)
-        sprop = read_prop(target) if os.path.isfile(target) else None
-        svc = int(sprop.get("versionCode") or 0) if sprop else -1
-        uj = bprop.get("updateJson")
-        remote = None
+        mid = prop["id"]
+        cur = int(prop.get("versionCode") or 0)
+        uj = prop.get("updateJson")
+        source = "manual"
         if uj:
+            source = "remote"
             try:
                 remote = fetch_json(uj)
+                rc = int(remote.get("versionCode") or 0)
+                if rc > cur:
+                    print("%s: 发现新版 %s (vc %d → %d)" % (mid, remote.get("version", "?"), cur, rc))
+                    if not a.check:
+                        if fetch_zip(remote["zipUrl"], path):
+                            prop = read_prop(path) or prop
+                            cur = int(prop.get("versionCode") or 0)
+                            print("  → 已下载并更新 %s (vc %d)" % (fn, cur))
+                        else:
+                            print("  → 下载失败，保留旧包 vc %d" % cur)
+                else:
+                    print("%s: 已是最新（vc %d）" % (mid, cur))
             except Exception as e:  # noqa: BLE001
-                print("%s: 更新源读取失败 (%s)" % (mid, str(e)[:60]))
-        rvc = int(remote.get("versionCode") or 0) if remote else 0
-        mes = ""
-        if remote and rvc > max(bvc, svc):
-            mes = "发现新版 %s (vc %d → %d)" % (remote.get("version", "?"), max(bvc, svc), rvc)
-            if not a.check:
-                zurl = remote.get("zipUrl")
-                got = bool(zurl) and fetch_zip(zurl, target)
-                if got:
-                    rp = read_prop(target)
-                    if rp and rp.get("id") == mid:
-                        svc = int(rp.get("versionCode") or 0)
-                        print("%s: %s → 已下载到 %s (vc %d)" % (mid, mes, target, svc))
-                    else:
-                        print("%s: 下载包 id 不符，回退包内版本" % mid)
-                        os.remove(target)
-                        svc = -1
-                if not got or svc < 0:
-                    print("%s: 新包下载失败，使用包内/现有版本" % mid)
-        elif remote and rvc <= max(bvc, svc):
-            mes = "已是最新（更新源 vc %d）" % rvc
-
-        # 没有 updateJson，或 subs 缺包/比包内旧 → 保证 subs 里至少有一份
-        if svc < 0 or svc < bvc:
-            if a.check:
-                print("%s: subs 需更新为包内版本 vc %d" % (mid, bvc))
-                svc = bvc
-            else:
-                shutil.copyfile(bundle, target)
-                svc = bvc
-                if not mes:
-                    mes = "包内版本 vc %d" % bvc
-        if not a.check and not mes:
-            print("%s: 现有 subs vc %d（包内 vc %d）" % (mid, svc, bvc))
-
-        # 确定当前 subs 里最终版本的元数据
-        final_prop = read_prop(os.path.join(a.subs_dir, fn)) if os.path.isfile(os.path.join(a.subs_dir, fn)) else None
-        if a.check and (final_prop is None):
-            final_prop = bprop
-            cur_vc = svc if svc >= 0 else bvc
+                print("%s: 更新源读取失败 (%s)，保留现有 vc %d" % (mid, str(e)[:60], cur))
         else:
-            cur_vc = int(final_prop.get("versionCode") or 0) if final_prop else bvc
-            final_prop = final_prop or bprop
-        if uj and cur_vc > bvc:
-            source = "remote"
-        elif not uj and cur_vc != bvc:
-            source = "manual"
-        else:
-            source = "bundled"
+            print("%s: 无更新源，保留现有 vc %d（手动更新直接替换 %s）" % (mid, cur, fn))
+
+        file = os.path.basename(path)
+        size = os.path.getsize(path)
         entries[mid] = {
             "id": mid,
-            "name": final_prop.get("name") or mid,
-            "version": final_prop.get("version") or str(cur_vc),
-            "versionCode": cur_vc,
-            "file": fn,
-            "size": os.path.getsize(os.path.join(a.subs_dir, fn)) if os.path.isfile(os.path.join(a.subs_dir, fn)) else 0,
-            "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(fn),
+            "name": prop.get("name") or mid,
+            "version": prop.get("version") or str(cur),
+            "versionCode": cur,
+            "file": file,
+            "size": size,
+            "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(file),
             "source": source,
         }
-
-    # 把 subs/ 里手动的、但不在包内的 zip 也纳入清单
-    if os.path.isdir(a.subs_dir):
-        for fn in sorted(f for f in os.listdir(a.subs_dir) if f.endswith(".zip")):
-            p = read_prop(os.path.join(a.subs_dir, fn))
-            if not p:
-                continue
-            mid = p["id"]
-            if mid in entries:
-                continue
-            entries[mid] = {
-                "id": mid,
-                "name": p.get("name") or mid,
-                "version": p.get("version") or "?",
-                "versionCode": int(p.get("versionCode") or 0),
-                "file": fn,
-                "size": os.path.getsize(os.path.join(a.subs_dir, fn)),
-                "url": a.base_url.rstrip("/") + "/" + urllib.parse.quote(fn),
-                "source": "manual",
-            }
 
     items = [entries[k] for k in sorted(entries)]
     lines = [
@@ -219,7 +175,7 @@ def main():
     lines += ["  ]", "}"]
     text = "\n".join(lines) + "\n"
 
-    mpath = os.path.join(a.subs_dir, "manifest.json")
+    mpath = os.path.join(subs, "manifest.json")
     if a.check:
         print("清单预览（%d 项）：" % len(items))
         for it in items:

@@ -177,34 +177,192 @@ ain_install_zip() {
 }
 
 # ------------------------------------------------------------
+# 子模块包下载：主包不再内置子模块 zip，安装/重跑时从 GitHub subs 清单拉取
+# ------------------------------------------------------------
+ain_subs_conf() { # $1 = subs.conf 的键
+	_sf="${AIN_PAYLOAD:-/data/adb/modules/hidehub/payload}/config/subs.conf"
+	[ -f "$_sf" ] || return 0
+	sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*//p' "$_sf" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
+}
+
+ain_subs_setup() {
+	AIN_SUBS_CACHE="${AIN_STATE_DIR:-/data/adb/hidehub}/subs"
+	mkdir -p "$AIN_SUBS_CACHE" 2>/dev/null
+	AIN_SUBS_MANIFEST="$AIN_SUBS_CACHE/manifest.json"
+	return 0
+}
+
+ain_wget_bin() {
+	for _wb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
+		if [ -x "$_wb" ]; then echo "$_wb wget"; return 0; fi
+	done
+	if command -v wget >/dev/null 2>&1; then echo "wget"; return 0; fi
+	return 1
+}
+
+ain_http_get() { # $1=url $2=out $3=超时秒
+	_hu=$1; _ho=$2; _ht=${3:-60}
+	rm -f "$_ho" 2>/dev/null
+	if command -v curl >/dev/null 2>&1; then
+		if curl -fL --max-time "$_ht" --connect-timeout 10 "$_hu" -o "$_ho" 2>/dev/null && [ -s "$_ho" ]; then return 0; fi
+	fi
+	_hw=$(ain_wget_bin) || return 1
+	if $_hw -q -T "$_ht" -O "$_ho" "$_hu" >/dev/null 2>&1 && [ -s "$_ho" ]; then return 0; fi
+	return 1
+}
+
+ain_url_candidates() { # 输出 url 及其 GitHub 镜像
+	printf '%s\n' "$1"
+	case "$1" in
+		*githubusercontent.com*|*github.com*)
+			for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+				printf '%s%s\n' "$_pre" "$1"
+			done
+			case "$1" in
+				https://raw.githubusercontent.com/*)
+					_rest=${1#https://raw.githubusercontent.com/}
+					_usr=${_rest%%/*}; _rest=${_rest#*/}
+					_rep=${_rest%%/*}; _rest=${_rest#*/}
+					printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_usr" "$_rep" "$_rest"
+					;;
+			esac
+			;;
+	esac
+}
+
+ain_get_url() { # $1=out $2=超时 $3...=候选 url
+	_go=$1; _gt=$2; shift 2
+	for _gu in "$@"; do
+		[ -n "$_gu" ] || continue
+		if ain_http_get "$_gu" "$_go" "$_gt" && [ -s "$_go" ]; then return 0; fi
+	done
+	return 1
+}
+
+ain_fetch_subs_manifest() {
+	ain_subs_setup
+	_murl=$(ain_subs_conf manifest)
+	[ -n "$_murl" ] || return 1
+	_ml=$(ain_url_candidates "$_murl")
+	_tmp="$AIN_SUBS_MANIFEST.part.$$"
+	if ain_get_url "$_tmp" 20 $_ml; then
+		if grep -q '"items"' "$_tmp" 2>/dev/null; then
+			mv -f "$_tmp" "$AIN_SUBS_MANIFEST" 2>/dev/null
+			return 0
+		fi
+	fi
+	rm -f "$_tmp" 2>/dev/null
+	return 1
+}
+
+ain_zip_ok() {
+	[ -s "$1" ] || return 1
+	ain_setup_unzip || return 1
+	ain_uz -t "$1" >/dev/null 2>&1
+}
+
+ain_manifest_field() { # $1=单行 JSON $2=字符串字段
+	printf '%s' "$1" | sed -n 's/.*"'"$2"'":"\([^"]*\)".*/\1/p' | head -1
+}
+ain_manifest_num() { # $1=单行 JSON $2=数字字段
+	printf '%s' "$1" | sed -n 's/.*"'"$2"'":\([0-9][0-9]*\).*/\1/p' | head -1
+}
+
+ain_dl_sub() { # $1=id $2=目标文件
+	_sid=$1; _sdest=$2
+	[ -f "$AIN_SUBS_MANIFEST" ] || return 1
+	_sline=$(grep -m1 "\"id\":\"$_sid\"" "$AIN_SUBS_MANIFEST" 2>/dev/null)
+	[ -n "$_sline" ] || return 1
+	_surl=$(ain_manifest_field "$_sline" url)
+	_sfile=$(ain_manifest_field "$_sline" file)
+	if [ -z "$_surl" ] && [ -n "$_sfile" ]; then
+		_sbase=$(ain_subs_conf base)
+		[ -n "$_sbase" ] && _surl="${_sbase%/}/$_sfile"
+	fi
+	[ -n "$_surl" ] || return 1
+	_stmp="${_sdest}.part.$$"
+	_sc=$(ain_url_candidates "$_surl")
+	if ! ain_get_url "$_stmp" 300 $_sc; then rm -f "$_stmp"; return 1; fi
+	if ! ain_zip_ok "$_stmp"; then rm -f "$_stmp"; return 1; fi
+	_spid=$(ain_uz -p "$_stmp" module.prop 2>/dev/null | sed -n 's/^id=//p' | head -1 | tr -d '\r ')
+	if [ "$_spid" != "$_sid" ]; then rm -f "$_stmp"; return 1; fi
+	mv -f "$_stmp" "$_sdest"
+	return 0
+}
+
+ain_get_sub_zip() { # $1=id；结果放 AIN_SUB_ZIP
+	_sgid=$1
+	AIN_SUB_ZIP=""
+	ain_subs_setup
+	_scache="$AIN_SUBS_CACHE/$_sgid.zip"
+	_smvc=""
+	if [ -f "$AIN_SUBS_MANIFEST" ]; then
+		_sgl=$(grep -m1 "\"id\":\"$_sgid\"" "$AIN_SUBS_MANIFEST" 2>/dev/null)
+		[ -n "$_sgl" ] && _smvc=$(ain_manifest_num "$_sgl" versionCode)
+	fi
+	_have=0
+	if [ -f "$_scache" ] && ain_zip_ok "$_scache"; then _have=1; fi
+	if [ -n "$_smvc" ]; then
+		if [ "$_have" = "1" ]; then
+			_scvc=$(ain_payload_ver "$_scache")
+			case "$_scvc" in ''|*[!0-9]*) _scvc=0 ;; esac
+			if [ "$_smvc" -le "$_scvc" ] 2>/dev/null; then
+				AIN_SUB_ZIP="$_scache"
+				return 0
+			fi
+		fi
+		if ain_dl_sub "$_sgid" "$_scache"; then
+			AIN_SUB_ZIP="$_scache"
+			return 0
+		fi
+	fi
+	if [ "$_have" = "1" ]; then
+		AIN_SUB_ZIP="$_scache"
+		return 0
+	fi
+	# 兼容旧包：若有内置 payload/modules 包则使用
+	_sbundle="${AIN_PAYLOAD}/modules/${_sgid}.zip"
+	if [ -f "$_sbundle" ] && ain_zip_ok "$_sbundle"; then
+		AIN_SUB_ZIP="$_sbundle"
+		return 0
+	fi
+	return 1
+}
+
+# ------------------------------------------------------------
 # 子模块安装：每次都用包内版本强制覆盖，不再按版本号跳过
 # ------------------------------------------------------------
 ain_install_subs() {
 	AIN_FAILED=""
+	ain_setup_unzip >/dev/null 2>&1
+	if ain_fetch_subs_manifest; then
+		ain_echo "  ✓ 已获取子模块更新清单"
+	else
+		ain_echo "  - 子模块清单获取失败，使用本地缓存或包内版本"
+	fi
 	ain_echo "- 安装子模块（$(printf "%s" "$AIN_SUBS" | wc -w | tr -d " ") 个）"
 	for ain_id in $AIN_SUBS; do
 		ain_name=$(ain_label "$ain_id")
-		ain_zip="$AIN_PAYLOAD/modules/$ain_id.zip"
-
-		if [ ! -f "$ain_zip" ]; then
-			ain_echo "  ! $ain_name：payload 缺失"
-			AIN_FAILED="$AIN_FAILED $ain_id"
-			continue
-		fi
 
 		if [ "$ain_id" = "fuckgetpriority" ] && [ "$AIN_API" -lt 33 ] 2>/dev/null; then
 			ain_echo "  - $ain_name：需要 Android 13+，本机跳过"
 			continue
 		fi
 
-		# 每次都用包内版本覆盖安装（不管本机版本是否更高）
+		if ! ain_get_sub_zip "$ain_id"; then
+			ain_echo "  ! $ain_name：获取安装包失败（网络或清单异常）"
+			AIN_FAILED="$AIN_FAILED $ain_id"
+			continue
+		fi
+		ain_zip="$AIN_SUB_ZIP"
+
 		ain_cur=$(ain_installed_ver "$ain_id")
 		ain_new=$(ain_payload_ver "$ain_zip")
 		[ -n "$ain_cur" ] || ain_cur="未装"
 		[ -n "$ain_new" ] || ain_new="?"
 
 		rm -f "/data/adb/modules/$ain_id/remove" 2>/dev/null
-		ain_echo "  → $ain_name 安装中（本机 $ain_cur → 包内 $ain_new）…"
+		ain_echo "  → $ain_name 安装中（本机 $ain_cur → $ain_new）…"
 		if ain_install_zip "$ain_zip"; then
 			ain_echo "  ✓ $ain_name 已安装"
 		else

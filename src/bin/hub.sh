@@ -451,15 +451,18 @@ cmd_status(){
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
-  # 附带模块缺失时，后台自动补装（下次刷新面板即可看到）
+  # 附带模块缺失时，后台自动从 GitHub subs 清单下载并补装（下次刷新面板即可看到）
   if [ -d "$MODDIR/payload" ] && [ ! -f "$STATE/.installing" ]; then
-    mkdir -p "$STATE" 2>/dev/null
+    mkdir -p "$STATE/subs" 2>/dev/null
     for pid in zygisksu hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge; do
       [ -d "$M/$pid" ] && continue
-      [ -f "$MODDIR/payload/modules/$pid.zip" ] || continue
+      _azip="$STATE/subs/$pid.zip"
+      if [ ! -f "$_azip" ]; then
+        subs_dl_one "$pid" "$_azip" >/dev/null 2>&1 || continue
+      fi
       : > "$STATE/.installing"
       K=/data/adb/ksud
-      ( /system/bin/env -i PATH=/system/bin:/system/xbin HOME=/data/local/tmp TMPDIR=/data/local/tmp "$K" module install "$MODDIR/payload/modules/$pid.zip" >/dev/null 2>&1
+      ( /system/bin/env -i PATH=/system/bin:/system/xbin HOME=/data/local/tmp TMPDIR=/data/local/tmp "$K" module install "$_azip" >/dev/null 2>&1
         rm -f "$STATE/.installing"
         log "auto-install $pid" ) &
       break
@@ -610,6 +613,34 @@ man_to_json(){ # $1=单行 JSON $2=输出 update.json
 	[ -n "${_u:-}" ] || return 1
 	printf '{"version":"%s","versionCode":%s,"zipUrl":"%s"}\n' "$(json_esc "$_v")" "${_c:-0}" "$(json_esc "$_u")" > "$2"
 }
+subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
+	_did=$1; _dout=$2
+	_dman="$STATE/subs/manifest.json"
+	[ -s "$_dman" ] || { mkdir -p "$STATE/subs" 2>/dev/null; subs_manifest_get "$_dman" >/dev/null 2>&1; }
+	[ -s "$_dman" ] || return 1
+	_dln=$(man_line "$_dman" "$_did")
+	[ -n "$_dln" ] || return 1
+	_du=$(man_field "$_dln" url)
+	if [ -z "$_du" ]; then
+		_df=$(man_field "$_dln" file)
+		[ -n "$_df" ] && _du="$(subs_conf base | sed 's#/*$##')/$_df"
+	fi
+	[ -n "$_du" ] || return 1
+	mkdir -p "${_dout%/*}" 2>/dev/null
+	_dtmp="${_dout}.part.$$"
+	for _dp in "" "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+		case "$_dp" in
+			"") _du2="$_du" ;;
+			*) case "$_du" in *github.com*|*githubusercontent.com*) _du2="$_dp$_du" ;; *) continue ;; esac ;;
+		esac
+		http_fetch "$_du2" "$_dtmp" 300 || continue
+		unzip -t "$_dtmp" >/dev/null 2>&1 || { rm -f "$_dtmp"; continue; }
+		mv -f "$_dtmp" "$_dout" 2>/dev/null && return 0
+	done
+	rm -f "$_dtmp" 2>/dev/null
+	return 1
+}
+
 resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；先模块自带 updateJson，再 subs 清单兜底
 	_rid=$1; _rd=$2; _rout=$3
 	if [ "$_rid" = hidehub ]; then
