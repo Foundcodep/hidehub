@@ -31,11 +31,12 @@ choose_mode(){
     command -v "$_c" >/dev/null 2>&1 && _ge="$_c" && break
   done
   [ -n "$_ge" ] || return 1
-  _dev=""
+
+  _hasdev=0
   for _d in /dev/input/event*; do
-    [ -r "$_d" ] && _dev=1 && break
+    [ -r "$_d" ] && _hasdev=1 && break
   done
-  [ -n "$_dev" ] || return 1
+  [ "$_hasdev" = "1" ] || return 1
 
   say "----------------------------------------------"
   say " 请用音量键选择安装方式（15 秒内）"
@@ -47,16 +48,32 @@ choose_mode(){
     say "   不按键/超时 ：自动检测（当前判断：覆盖安装）"
   fi
   say "----------------------------------------------"
+
+  _evf="/data/local/tmp/.hidehub_key.$$"
+  : > "$_evf" 2>/dev/null || return 1
+  "$_ge" -l > "$_evf" 2>/dev/null &
+  _gepid=$!
   _st=$(date +%s)
   while [ $(( $(date +%s) - _st )) -lt 15 ]; do
-    _ev=$(timeout 2 "$_ge" -qc 1 2>/dev/null)
-    case "$_ev" in
-      *"0001 0073 00000001"*) _mode="fresh"; return 0 ;;      # KEY_VOLUMEUP 按下
-      *"0001 0072 00000001"*) _mode="overwrite"; return 0 ;;  # KEY_VOLUMEDOWN 按下
-    esac
+    _u=$(grep -n -m1 "KEY_VOLUMEUP.*DOWN" "$_evf" 2>/dev/null | cut -d: -f1)
+    _dn=$(grep -n -m1 "KEY_VOLUMEDOWN.*DOWN" "$_evf" 2>/dev/null | cut -d: -f1)
+    if [ -n "$_u" ] || [ -n "$_dn" ]; then
+      if [ -n "$_u" ] && { [ -z "$_dn" ] || [ "$_u" -lt "$_dn" ]; }; then
+        _mode="fresh"
+      else
+        _mode="overwrite"
+      fi
+      break
+    fi
+    sleep 0.2
   done
+  kill "$_gepid" 2>/dev/null
+  wait "$_gepid" 2>/dev/null
+  rm -f "$_evf" 2>/dev/null
+  [ -n "$_mode" ] && return 0
   return 1
 }
+
 choose_mode
 
 if [ "$_mode" = "fresh" ]; then
