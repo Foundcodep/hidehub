@@ -29,6 +29,18 @@ RELEASE_SOURCES = {
 }
 # 这些仓库把新版本发布为 prerelease（如 SUSFS Guard 的 v2.4.0-rX），需要一并纳入
 ALLOW_PRERELEASE = {"inforcqb/susfs4ksu-lkm"}
+# 手机面板与安装库共用这个固定顺序；NoMount 是元模块，必须排在最后。
+SUBS_ORDER = [
+    "zygisksu",
+    "hma_oss_zygisk",
+    "zygisk_fusehide",
+    "susfs_allinone",
+    "susfs_guard_lkm",
+    "fgetpriority-next",
+    "UFCS",
+    "dsh-ksu-bridge",
+    "nomount",
+]
 TOKEN = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
 
 
@@ -249,7 +261,11 @@ def main():
             "source": source,
         }
 
-    items = [entries[k] for k in sorted(entries)]
+    order_rank = {mid: i for i, mid in enumerate(SUBS_ORDER)}
+    items = sorted(
+        entries.values(),
+        key=lambda it: (order_rank.get(it["id"], len(SUBS_ORDER) - 0.5), it["id"]),
+    )
     lines = [
         "{",
         '  "version": 1,',

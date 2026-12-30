@@ -563,6 +563,25 @@ selfinfo(){ # 读取本模块 update.json 原文
 }
 
 # ---------------- 子模块更新清单（OpenList subs/manifest.json） ----------------
+subs_rank(){ # 固定安装/展示顺序：依赖在前，NoMount 元模块必须在最后
+  case "$1" in
+    zygisksu) printf '10\n' ;;
+    hma_oss_zygisk) printf '20\n' ;;
+    zygisk_fusehide) printf '30\n' ;;
+    susfs_allinone) printf '40\n' ;;
+    susfs_guard_lkm) printf '50\n' ;;
+    fgetpriority-next) printf '60\n' ;;
+    UFCS) printf '70\n' ;;
+    dsh-ksu-bridge) printf '80\n' ;;
+    nomount) printf '90\n' ;;
+    *) printf '85\n' ;;
+  esac
+}
+subs_sort_ids(){ # $1=空格分隔的 id；按固定顺序输出
+  for _ssid in $1; do
+    printf '%03d %s\n' "$(subs_rank "$_ssid")" "$_ssid"
+  done | sort -k1,1n -k2,2 | awk '{print $2}'
+}
 subs_conf(){ # $1 = subs.conf 的键
 	_f="$MODDIR/payload/config/subs.conf"
 	[ -f "$_f" ] || return 0
@@ -1056,6 +1075,7 @@ cmd_subs(){ # 列出 subs 清单里的子模块与已装状态
   printf '{"ok":true,"items":['
   _first=1
   _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_sf" 2>/dev/null)
+  _mlist=$(subs_sort_ids "$_mlist")
   for _sid in $_mlist; do
     _sln=$(man_line "$_sf" "$_sid")
     [ -n "$_sln" ] || continue

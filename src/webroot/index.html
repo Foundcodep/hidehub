@@ -569,16 +569,27 @@ function devChip(){
   return '<span class="chip devchip">USB调试 <span class="sw'+(on?" on":"")+'" data-dev></span></span>';
 }
 var _subsAt = 0, _subsLoading = false;
+var SUB_ORDER = ["zygisksu","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","fgetpriority-next","UFCS","dsh-ksu-bridge","nomount"];
+function subsSort(items){
+  if(!items) return items;
+  return items.slice().sort(function(a,b){
+    var ia=SUB_ORDER.indexOf(a.id), ib=SUB_ORDER.indexOf(b.id);
+    if(ia < 0) ia = SUB_ORDER.length - 0.5;
+    if(ib < 0) ib = SUB_ORDER.length - 0.5;
+    if(ia !== ib) return ia - ib;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
 function loadSubs(force){
   if(_subsLoading) return;
   if(!force && (Date.now() - _subsAt) < 60000) return;
   _subsAt = Date.now();
   _subsLoading = true;
-  if(!S.subs){ var cc = cacheGet("hub.subs"); if(cc && cc.items) { S.subs = cc; renderSubs(); } }
+  if(!S.subs){ var cc = cacheGet("hub.subs"); if(cc && cc.items) { cc.items = subsSort(cc.items); S.subs = cc; renderSubs(); } }
   shAsync("subs", "subs", 40000).then(function(rr){
     _subsLoading = false;
     var d = parseOut(rr ? rr.out : "");
-    if(d && d.ok){ S.subs = d; cacheSet("hub.subs", d); renderSubs(); }
+    if(d && d.ok){ d.items = subsSort(d.items); S.subs = d; cacheSet("hub.subs", d); renderSubs(); }
   });
 }
 function renderSubs(){
@@ -617,12 +628,13 @@ function installAllSubs(mode){
   if(S.busy) return;
   var d = S.subs; if(!d || !d.items){ toast("子模块清单还没加载好"); return; }
   var todo = [];
-  for(var i=0;i<d.items.length;i++){
-    var st = d.items[i].state;
+  var sortedItems = subsSort(d.items);
+  for(var i=0;i<sortedItems.length;i++){
+    var st = sortedItems[i].state;
     if(mode === "miss" && st !== "missing") continue;
     if(mode === "upd" && st !== "update") continue;
     if(!mode && st === "latest") continue;
-    todo.push(d.items[i]);
+    todo.push(sortedItems[i]);
   }
   if(!todo.length){ toast("没有需要处理的子模块"); return; }
   S.busy = true;
