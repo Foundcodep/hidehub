@@ -428,6 +428,32 @@ function exec(cmd, ms){
   });
 }
 function sh(args, ms){ return exec("sh " + HUB + " " + args, ms); }
+// 长任务（网络/状态汇总）走后台 + 轮询短命令，避免同步桥接卡住界面
+function shAsync(name, args, ms){
+  var limit = ms || 60000;
+  return sh("__bg " + name + " " + args, 8000).then(function(r){
+    var d0 = parseOut(r);
+    if(d0 && d0.ok === false) return {rc:1, out:""};
+    var t0 = Date.now();
+    return new Promise(function(resolve){
+      function poll(){
+        if(Date.now() - t0 > limit){ resolve({rc:124, out:""}); return; }
+        sh("__br " + name, 6000).then(function(t){
+          t = String(t == null ? "" : t);
+          if(t.indexOf("__running=1") === 0){ setTimeout(poll, 400); return; }
+          if(t.indexOf("__rc=") === 0){
+            var nl = t.indexOf("\n");
+            var rc = parseInt(t.slice(5, nl < 0 ? t.length : nl), 10);
+            resolve({rc: isNaN(rc) ? 0 : rc, out: nl < 0 ? "" : t.slice(nl + 1)});
+            return;
+          }
+          resolve({rc: 1, out:""});
+        });
+      }
+      poll();
+    });
+  });
+}
 
 function mgrLabel(m){
   m = String(m || "");
@@ -550,39 +576,51 @@ function mirrorChip(){
 }
 var MIRRORS = [];
 
-var _subsAt = 0;
+var _subsAt = 0, _subsLoading = false;
 function loadSubs(force){
-  if(S.busy) return;
+  if(_subsLoading) return;
   if(!force && (Date.now() - _subsAt) < 60000) return;
   _subsAt = Date.now();
-  sh("subs", 20000).then(function(t){
-    var d = parseOut(t);
-    if(d && d.ok){ S.subs = d; renderSubs(); }
+  _subsLoading = true;
+  if(!S.subs){ var cc = cacheGet("hub.subs"); if(cc && cc.items) { S.subs = cc; renderSubs(); } }
+  shAsync("subs", "subs", 40000).then(function(rr){
+    _subsLoading = false;
+    var d = parseOut(rr ? rr.out : "");
+    if(d && d.ok){ S.subs = d; cacheSet("hub.subs", d); renderSubs(); }
   });
 }
 function renderSubs(){
   var box = $("subsBox"); if(!box) return;
   var d = S.subs;
-  if(!d || !d.items){ box.innerHTML = ""; return; }
+  if(!d || !d.items){ box.innerHTML = '<section class="card"><div class="ver">子模块清单加载中…</div></section>'; return; }
   var miss = 0, upd = 0;
   for(var i=0;i<d.items.length;i++){
     if(d.items[i].state === "missing") miss++;
     else if(d.items[i].state === "update") upd++;
   }
-  if(!miss && !upd){ box.innerHTML = ""; return; }
-  var h = '<section class="card" style="border-color:rgba(255,209,102,.45)">'+
-    '<div class="head"><div class="tt"><div class="nm">子模块待处理 <span class="sbadge">'+miss+' 个未安装 / '+upd+' 个可更新</span></div>'+
-    '<div class="ver">从 GitHub 下载并安装；版本相同会跳过</div></div></div>';
+  var h = '<section class="card"><div class="head"><div class="tt"><div class="nm">子模块'+
+    (miss+upd > 0 ? '<span class="sbadge">'+miss+' 未安装 / '+upd+' 可更新</span>' : '<span class="sbadge" style="background:rgba(75,227,162,.18);border-color:rgba(75,227,162,.5);color:#a9f4cf">全部最新</span>')+
+    '</div><div class="ver">未安装可直接点「下载」；已装同名模块会比对版本</div></div></div>';
   for(var j=0;j<d.items.length;j++){
     var it = d.items[j];
-    if(it.state === "latest") continue;
-    var label = it.state === "missing" ? "安装" : "更新";
-    h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":"↑")+'</div>'+
-      '<div class="tt"><div class="nm">'+esc(it.name)+'</div><div class="ver">'+
-      (it.state==="missing" ? ("未安装 · 将安装 "+esc(it.ver||("v"+it.vc))) : ("已装 vc"+it.cur+" → "+esc(it.ver||("v"+it.vc))))+
-      '</div></div><div class="btn" data-subact="'+esc(it.id)+'">'+label+'</div></div>';
+    var label, cls, desc;
+    if(it.state === "missing"){
+      label = "下载"; cls = "primary";
+      desc = "未安装 · 安装 "+esc(it.ver||("v"+it.vc));
+    } else if(it.state === "update"){
+      label = "更新"; cls = "primary";
+      desc = "已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc));
+    } else {
+      label = "已装"; cls = "";
+      desc = "已是最新 · "+esc(it.ver||("v"+it.vc));
+    }
+    h += '<div class="row" style="margin-top:6px"><div class="ico g">'+(it.state==="missing"?"↓":(it.state==="update"?"↑":"✓"))+'</div>'+
+      '<div class="tt"><div class="nm">'+esc(it.name)+'</div><div class="ver">'+desc+'</div></div>'+
+      (it.state==="latest" ? '<div class="m ok">已装</div>' : '<div class="btn '+cls+'" data-subact="'+esc(it.id)+'">'+label+'</div>')+
+      '</div>';
   }
-  h += '<div class="acts"><div class="btn primary" data-suball="1">全部安装 / 更新</div></div></section>';
+  if(miss + upd > 0) h += '<div class="acts"><div class="btn primary" data-suball="1">全部安装 / 更新</div></div>';
+  h += '</section>';
   box.innerHTML = h;
 }
 function installAllSubs(){
@@ -690,7 +728,7 @@ function render(){
   else { $("extrasTitle").style.display="none"; }
   S.lastLoad = Date.now();
   if(!CFG && !_cfgLoading){ setTimeout(function(){ if(!CFG && !S.busy) loadCfgSilent(); }, 900); }
-  setTimeout(function(){ if(!S.busy) loadSubs(); }, 1500);
+  if(!S.subs && !_subsLoading){ setTimeout(function(){ loadSubs(); }, 800); }
 }
 
 function bind(){
@@ -970,7 +1008,7 @@ function pollUpdate(id, n){
       var u = updOf(id); if(u) u.upd = false;
       if(S.upd && S.upd.byId) S.upd.updates = updCount();
       render();
-      if(S.subs) loadSubs(true);
+      loadSubs(true); load(false);
       showSheet(name + " 更新完成",
         "已刷入 " + (d.ver || "") + " 更新包。\n请重启设备后生效。" +
         (d.log ? ("\n\n安装输出：\n" + d.log) : ""), "立即重启", "稍后", false, doReboot);
@@ -1050,7 +1088,8 @@ function loadStatus(m, n){
     });
     return;
   }
-  sh("status" + (mgrHint() ? (" " + shq(mgrHint())) : "") + (m ? " force" : ""), 15000).then(function(txt){
+  shAsync("status", "status" + (mgrHint() ? (" " + shq(mgrHint())) : "") + (m ? " force" : ""), 60000).then(function(rr){
+    var txt = rr ? rr.out : "";
     var d = parseOut(txt);
     if(d && d.items && (d.items.length || d.root !== false)){
       S.data = d; cacheSet("hub.status", d); render();
@@ -1078,6 +1117,7 @@ function load(m){
   if(!S.data){
     var c = cacheGet("hub.status");
     if(c && c.items && c.items.length){ S.data = c; render(); }
+    snapshot(function(sd){ if(sd && !S.data){ S.data = sd; sd.snap = true; render(); } });
   }
   if(m) toast("刷新中…");
   loadStatus(m, 0);
@@ -1145,7 +1185,8 @@ function retryUpdateCheck(after){
 function loadUpdates(force){
   var tok = ++_updTok;
   S.updState = "loading"; S.updErr = ""; render();
-  return sh("updates" + (force ? " force" : ""), 60000).then(function(txt){
+  return shAsync("updates", "updates" + (force ? " force" : ""), 90000).then(function(rr){
+    var txt = rr ? rr.out : "";
     if(tok !== _updTok) return;  // 已经有更新的一次检测，丢弃这次的旧结果
     var d = parseOut(txt);
     S.updState = "done"; S.updAt = Date.now();
@@ -1264,7 +1305,8 @@ function loadCfgSilent(){
   if(CFG || _cfgLoading) return;
   if(!BRIDGE && !api()) return;
   _cfgLoading = true;
-  sh("cfgget", 15000).then(function(t){
+  shAsync("cfgget", "cfgget", 30000).then(function(rr){
+    var t = rr ? rr.out : "";
     _cfgLoading = false;
     var d = parseOut(t);
     if(d && d.ok){ CFG = d; if(d.mirrors) MIRRORS = d.mirrors; var mc=$("mirrorChip"); render(); }
@@ -1274,7 +1316,8 @@ function loadCfgSilent(){
 function loadCfg(){
   if(!BRIDGE && !api()){ $("cfgBody").innerHTML='<div class="card"><div class="ver">没有管理器执行接口，无法读取配置，刷新重试。</div></div>'; return; }
   $("cfgBody").innerHTML='<div class="card"><div class="ver">正在读取配置…</div></div>';
-  sh("cfgget", 20000).then(function(t){
+  shAsync("cfgget", "cfgget", 30000).then(function(rr){
+    var t = rr ? rr.out : "";
     var d=parseOut(t);
     if(d && d.ok){ CFG=d; if(d.mirrors) MIRRORS=d.mirrors; renderCfg(); render(); }
     else $("cfgBody").innerHTML='<div class="card"><div class="ver">读取配置失败：'+esc(String(t||"").slice(0,200))+'</div></div>';
@@ -1403,10 +1446,10 @@ function testMirrors(){
   if(!CFG) return;
   S.busy=true;
   showProgress("正在测速 GitHub 加速器","依次下载约 1MB 测试文件，最多 20 秒一个…");
-  sh("mirrortest", 180000).then(function(t){
+  shAsync("mirrortest", "mirrortest", 150000).then(function(rr){
     S.busy=false;
     closeSheet();
-    var d=parseOut(t);
+    var d=parseOut(rr ? rr.out : "");
     if(!d || !d.items){ toast("测速失败"); return; }
     renderMirrorRes(d);
     var ok=0; for(var i=0;i<d.items.length;i++) if(d.items[i].ok) ok++;

@@ -751,6 +751,51 @@ ver_newer(){ # $1 新版本，$2 当前版本；新 > 当前 返回 0
 	return 1
 }
 
+# ------------------------------------------------------------
+# 异步任务：__bg <name> <hub args...> 后台执行；__br <name> 读结果
+# 面板的同步桥接会阻塞 WebView，长任务（网络/状态汇总）必须走后台 + 轮询
+# ------------------------------------------------------------
+shq1(){ printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+bg_start(){ # $1=任务名 $2=hub 子命令 $3...=子命令参数
+  _bn=$1; _bcmd=$2; shift 2
+  case "$_bn" in ''|*/*|.*) echo '{"ok":false,"err":"bad_name"}'; return 1 ;; esac
+  mkdir -p "$STATE/bg" 2>/dev/null
+  _bh="$STATE/bg/$_bn"
+  rm -f "$_bh.rc" "$_bh.out" 2>/dev/null
+  date +%s >"$_bh.ts" 2>/dev/null
+  _self="$0"; [ -f "$_self" ] || _self=/data/adb/modules/hidehub/bin/hub.sh
+  _bgcmd="sh $(shq1 "$_self") $(shq1 "$_bcmd")"
+  for _a in "$@"; do _bgcmd="$_bgcmd $(shq1 "$_a")"; done
+  _bgsh="$_bgcmd > $(shq1 "$_bh.out") 2>&1; echo \$? > $(shq1 "$_bh.rc")"
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh -c "$_bgsh" >/dev/null 2>&1 &
+  else
+    sh -c "$_bgsh" >/dev/null 2>&1 &
+  fi
+  printf '{"ok":true,"started":true}\n'
+}
+
+bg_read(){ # $1=name → 首行 __running=1 或 __rc=<n>，其后是任务输出
+  _bn=$1
+  case "$_bn" in ''|*/*|.*) echo '{"ok":false,"err":"bad_name"}'; return 1 ;; esac
+  _bh="$STATE/bg/$_bn"
+  if [ -f "$_bh.rc" ]; then
+    _rc=$(cat "$_bh.rc" 2>/dev/null); [ -n "$_rc" ] || _rc=0
+    printf '__rc=%s\n' "$_rc"
+    cat "$_bh.out" 2>/dev/null
+    return 0
+  fi
+  if [ -f "$_bh.ts" ]; then
+    _bt=$(cat "$_bh.ts" 2>/dev/null); case "$_bt" in ''|*[!0-9]*) _bt=0 ;; esac
+    if [ "$_bt" -gt 0 ] && [ $(( $(date +%s) - _bt )) -gt 240 ]; then
+      printf '__rc=124\n{"ok":false,"err":"timeout"}\n'
+      return 0
+    fi
+  fi
+  printf '__running=1\n'
+}
+
 cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
   frc=${1:-}
   ud=$STATE/upd
@@ -993,42 +1038,16 @@ EOF
     return 1
   fi
 }
-cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）
+cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）；立即返回，版本检查在后台做
   invalidate_status
   id=${1:-}
-  d=$M/$id
   case "$id" in ''|*/*|.*) echo '{"ok":false,"err":"bad_id"}'; return 1 ;; esac
-	if [ "$id" = hidehub ]; then
-		[ -n "$(self_update_url)" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
-	else
-		if [ -z "$(prop "$d" updateJson)" ]; then
-			_man="$STATE/upd/_subs_manifest.json"
-			[ -s "$_man" ] || subs_manifest_get "$_man" >/dev/null 2>&1 || true
-			[ -n "$(man_line "$_man" "$id")" ] || { echo '{"ok":false,"err":"no_updatejson"}'; return 1; }
-		fi
-	fi
   stf=$STATE/upd_task_$id.json
   if [ -f "$stf" ] && grep -q '"running":true' "$stf" 2>/dev/null; then
     echo '{"ok":true,"running":true}'
     return 0
   fi
-  mkdir -p "$STATE" 2>/dev/null
-  # 安装前先拉一次版本信息：与已装 versionCode 相同/更旧就直接跳过，不下载不刷入
-  _cvf="$STATE/upd/$id.check.json"
   mkdir -p "$STATE/upd" 2>/dev/null
-  if resolve_update_json "$id" "$d" "$_cvf"; then
-    _clatest=$(json_num "$_cvf"); _cver=$(json_ver "$_cvf"); _ccur=$(prop "$d" versionCode); [ -n "$_ccur" ] || _ccur=0
-    if [ -n "${_clatest:-}" ] && [ "$_clatest" -le "$_ccur" ] 2>/dev/null; then
-      printf '{"running":false,"ok":true,"skipped":true,"err":"no_update","cur":%s,"latest":%s,"ver":"%s"}\n' \
-        "$_ccur" "$_clatest" "$(json_esc "$_cver")" >"$stf"
-      log "update-skip $id cur=$_ccur latest=$_clatest"
-      printf '{"ok":true,"skipped":true,"err":"no_update","cur":%s,"latest":%s,"ver":"%s"}\n' \
-        "$_ccur" "$_clatest" "$(json_esc "$_cver")"
-      return 0
-    fi
-  fi
-  rm -f "$_cvf" 2>/dev/null
-  # 先把初始状态落盘，避免前端第一次轮询读到 no_task
   printf '{"running":true,"stage":"check"}\n' >"$stf"
   # 用 setsid 脱离 WebUI/ksud 的进程组，避免页面关闭或 exec 结束时下载进程被一起杀掉
   _self="$0"; [ -f "$_self" ] || _self=/data/adb/modules/hidehub/bin/hub.sh
@@ -1039,7 +1058,6 @@ cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）
   fi
   echo '{"ok":true,"started":true}'
 }
-
 cmd_updatestatus(){ # $1 = 模块 id
   id=${1:-}
   stf=$STATE/upd_task_$id.json
@@ -1120,7 +1138,12 @@ cfg_list_json(){ # $1=包名列表文件 → JSON 字符串数组
 cmd_subs(){ # 列出 subs 清单里的子模块与已装状态
   _sf="$STATE/subs/manifest.json"
   mkdir -p "$STATE/subs" 2>/dev/null
-  if ! subs_manifest_get "$_sf" >/dev/null 2>&1 && [ ! -s "$_sf" ]; then
+  if subs_manifest_get "$_sf" >/dev/null 2>&1; then
+    cp -f "$_sf" "$_sf.cache" 2>/dev/null
+  elif [ ! -s "$_sf" ] && [ -s "$_sf.cache" ]; then
+    cp -f "$_sf.cache" "$_sf" 2>/dev/null
+  fi
+  if [ ! -s "$_sf" ]; then
     echo '{"ok":false,"err":"manifest_failed"}'
     return 1
   fi
@@ -1295,6 +1318,8 @@ cmd_cfg_hmareload(){
 }
 
 case "${1:-status}" in
+  __bg) _bgname=${2:-}; _bgsub=${3:-}; shift 3 2>/dev/null || true; bg_start "$_bgname" "$_bgsub" "$@" ;;
+  __br) bg_read "${2:-}" ;;
   status) cmd_status "${2:-}" ;;
   snapshot) cmd_snapshot "${2:-}" ;;
   __warm) MGR_HINT=""; _json=$(status_json); { date +%s; printf "%s\n" "$_json"; } > "$STATE/status.cache" 2>/dev/null ;;
