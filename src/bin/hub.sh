@@ -796,7 +796,8 @@ do_update(){ # $1 = 模块 id（后台执行）
   cur=$(prop "$d" versionCode); [ -n "$cur" ] || cur=0
   [ -n "$latest" ] || latest=0
   if [ "$latest" -le "$cur" ] 2>/dev/null; then
-    printf '{"running":false,"ok":false,"err":"no_update","cur":%s,"latest":%s}\n' "$cur" "$latest" >"$stf"
+    printf '{"running":false,"ok":true,"skipped":true,"err":"no_update","cur":%s,"latest":%s,"ver":"%s"}\n' "$cur" "$latest" "$(json_esc "$ver")" >"$stf"
+    log "update-skip $id cur=$cur latest=$latest"
     return 0
   fi
   zurl=$(sed -n 's/.*"zipUrl"[ ]*:[ ]*"\([^"]*\)".*/\1/p' "$tmp" | head -1)
@@ -870,15 +871,55 @@ do_update(){ # $1 = 模块 id（后台执行）
     printf '{"running":false,"ok":false,"err":"download_failed","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
     return 1
   fi
-  printf '{"running":true,"stage":"install","ver":"%s","latest":%s,"pct":100,"got":%s,"total":%s}\n' "$(json_esc "$ver")" "$latest" "$got" "$total" >"$stf"
+  # ---- 安装阶段：调用 root 管理器（ksud / magisk / apd）安装，并把输出实时写进状态 ----
+  _ilog="$STATE/upd_install_$id.log"
+  : > "$_ilog" 2>/dev/null
+  printf '{"running":true,"stage":"install","ver":"%s","latest":%s,"pct":100,"got":%s,"total":%s,"log":"\n"}\n' \
+    "$(json_esc "$ver")" "$latest" "$got" "$total" >"$stf"
+
+  # 选安装器：KernelSU 系优先 ksud；Magisk 系 magisk --install-module；APatch 用 apd
+  _inst_cmd=""
   K=$(ksud_bin)
-  if [ -n "$K" ] && "$K" module install "$dest" >/dev/null 2>&1; then
-    printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true}\n' \
+  if [ -n "$K" ]; then
+    _inst_cmd="$K module install"
+  elif [ -x /data/adb/magisk/magisk ]; then
+    _inst_cmd="/data/adb/magisk/magisk --install-module"
+  elif command -v magisk >/dev/null 2>&1; then
+    _inst_cmd="magisk --install-module"
+  elif [ -x /data/adb/apd ]; then
+    _inst_cmd="/data/adb/apd module install"
+  fi
+  if [ -z "$_inst_cmd" ]; then
+    printf '{"running":false,"ok":false,"err":"no_installer","ver":"%s","latest":%s,"path":"%s"}\n' \
       "$(json_esc "$ver")" "$latest" "$dest" >"$stf"
+    return 1
+  fi
+
+  # 后台执行安装，同时把日志尾部写入状态（面板弹窗里能看到「面具/ksud」的输出）
+  ( /system/bin/env -i PATH=/system/bin:/system/xbin:/sbin:/usr/bin:/data/adb/ksu/bin HOME=/data/local/tmp TMPDIR=/data/local/tmp \
+      sh -c "$_inst_cmd \"$dest\"" >"$_ilog" 2>&1; echo "$?" >"$_ilog.rc" ) &
+  _ipid=$!
+  _last_tail=""
+  while kill -0 "$_ipid" 2>/dev/null; do
+    _tail=$(tail -n 12 "$_ilog" 2>/dev/null | awk 'BEGIN{printf ""}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");printf "%s\\n",$0}')
+    if [ "$_tail" != "$_last_tail" ]; then
+      _last_tail="$_tail"
+      printf '{"running":true,"stage":"install","ver":"%s","latest":%s,"pct":100,"got":%s,"total":%s,"log":"%s"}\n' \
+        "$(json_esc "$ver")" "$latest" "$got" "$total" "$_tail" >"$stf"
+    fi
+    sleep 1
+  done
+  wait "$_ipid" 2>/dev/null
+  _rc=$(cat "$_ilog.rc" 2>/dev/null); [ -n "$_rc" ] || _rc=1
+  rm -f "$_ilog.rc" 2>/dev/null
+  _tail=$(tail -n 20 "$_ilog" 2>/dev/null | awk 'BEGIN{printf ""}{gsub(/\\/,"\\\\");gsub(/"/,"\\\"");printf "%s\\n",$0}')
+  if [ "$_rc" = "0" ]; then
+    printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true,"log":"%s"}\n' \
+      "$(json_esc "$ver")" "$latest" "$dest" "$_tail" >"$stf"
     log "update-installed $id $ver"
   else
-    printf '{"running":false,"ok":false,"err":"install_failed","ver":"%s","latest":%s,"path":"%s"}\n' \
-      "$(json_esc "$ver")" "$latest" "$dest" >"$stf"
+    printf '{"running":false,"ok":false,"err":"install_failed","rc":%s,"ver":"%s","latest":%s,"path":"%s","log":"%s"}\n' \
+      "$_rc" "$(json_esc "$ver")" "$latest" "$dest" "$_tail" >"$stf"
     return 1
   fi
 }
@@ -902,6 +943,21 @@ cmd_update(){ # $1 = 模块 id
     return 0
   fi
   mkdir -p "$STATE" 2>/dev/null
+  # 安装前先拉一次版本信息：与已装 versionCode 相同/更旧就直接跳过，不下载不刷入
+  _cvf="$STATE/upd/$id.check.json"
+  mkdir -p "$STATE/upd" 2>/dev/null
+  if resolve_update_json "$id" "$d" "$_cvf"; then
+    _clatest=$(json_num "$_cvf"); _cver=$(json_ver "$_cvf"); _ccur=$(prop "$d" versionCode); [ -n "$_ccur" ] || _ccur=0
+    if [ -n "${_clatest:-}" ] && [ "$_clatest" -le "$_ccur" ] 2>/dev/null; then
+      printf '{"running":false,"ok":true,"skipped":true,"err":"no_update","cur":%s,"latest":%s,"ver":"%s"}\n' \
+        "$_ccur" "$_clatest" "$(json_esc "$_cver")" >"$stf"
+      log "update-skip $id cur=$_ccur latest=$_clatest"
+      printf '{"ok":true,"skipped":true,"err":"no_update","cur":%s,"latest":%s,"ver":"%s"}\n' \
+        "$_ccur" "$_clatest" "$(json_esc "$_cver")"
+      return 0
+    fi
+  fi
+  rm -f "$_cvf" 2>/dev/null
   # 先把初始状态落盘，避免前端第一次轮询读到 no_task
   printf '{"running":true,"stage":"check"}\n' >"$stf"
   # 用 setsid 脱离 WebUI/ksud 的进程组，避免页面关闭或 exec 结束时下载进程被一起杀掉

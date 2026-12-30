@@ -520,12 +520,13 @@ function updCount(){
 }
 
 function updChip(){
+  if(S.updState === "loading") return '<span class="chip" data-updretry="1" style="cursor:pointer">更新 <b>检查中…</b></span>';
   if(!S.upd && S.updState !== "done") return '<span class="chip" data-updretry="1" style="cursor:pointer">更新 <b>检查中…</b></span>';
   if(!S.upd) return '<span class="chip bad" data-updretry="1" style="cursor:pointer">更新 <b>检查失败</b> · 点此重试</span>';
   var _un = updCount();
   if(_un > 0) return '<span class="chip warn" data-updlist="1" style="cursor:pointer">发现 <b>'+_un+'</b> 个模块可更新 · 点此查看</span>';
   if(S.upd.fail > 0) return '<span class="chip" data-updlist="1" style="cursor:pointer">更新检查 <b>部分失败</b> · 点此看原因</span>';
-  return chip('各模块 <b>已是最新</b>', "ok");
+  return '<span class="chip ok" data-updretry="1" style="cursor:pointer">各模块 <b>已是最新</b> · 点此复查</span>';
 }
 
 function selfChip(){
@@ -799,6 +800,13 @@ function startUpdate(id){
   showProgress("正在更新 " + nm, "正在获取更新信息" + (target ? "（目标 v" + target + "）" : "") + " …");
   sh("update " + id).then(function(r){
     var d = parseOut(r);
+    if(d && d.skipped){
+      hideProgress();
+      if(S.upd && S.upd.byId && S.upd.byId[id]) S.upd.byId[id].upd = false;
+      render();
+      toast("已是最新版本，跳过安装");
+      return;
+    }
     if(!d || (!d.started && !d.running)){ hideProgress(); infoBox("更新失败", "无法启动更新任务。"); return; }
     pollUpdate(id, 0);
   });
@@ -806,8 +814,9 @@ function startUpdate(id){
 
 function updBar(d, name){
   if(d.stage === "install"){
-    $("sheetTitle").textContent = "正在刷入";
-    $("sheetText").textContent = name + "\n下载完成，正在写入模块…";
+    $("sheetTitle").textContent = "正在调用管理器安装";
+    var lg = d.log ? ("\n\n" + d.log) : "";
+    $("sheetText").textContent = name + "\n下载完成，已交给管理器刷入，下面显示安装输出…" + lg;
     setBar(100, false);
     return;
   }
@@ -854,14 +863,26 @@ function pollUpdate(id, n){
     if(!d.ok && d.err === "no_task" && n < 5){ updBar({stage:"check"}, name); setTimeout(function(){ pollUpdate(id, n+1); }, 700); return; }
     hideProgress();
     delete _updMark[id];
-    if(d.ok && d.installed){
+    if(d.skipped || d.err === "no_update"){
+      var u0 = updOf(id); if(u0) u0.upd = false;
+      if(S.upd && S.upd.byId) S.upd.updates = updCount();
+      render();
+      toast("已是最新版本，跳过安装");
+    } else if(d.ok && d.installed){
       if(it) it.pend = true;
       var u = updOf(id); if(u) u.upd = false;
       if(S.upd && S.upd.byId) S.upd.updates = updCount();
       render();
-      showSheet(name + " 更新完成", "已刷入 " + (d.ver || "") + " 更新包。\n请重启设备后生效。", "立即重启", "稍后", false, doReboot);
+      showSheet(name + " 更新完成",
+        "已刷入 " + (d.ver || "") + " 更新包。\n请重启设备后生效。" +
+        (d.log ? ("\n\n安装输出：\n" + d.log) : ""), "立即重启", "稍后", false, doReboot);
     } else {
-      infoBox(name + " 更新失败", errText(d.err) + (d.path ? ("\n\n更新包：" + d.path) : ""), "知道了");
+      var lg = d.log || "";
+      var tip = "";
+      if(lg.indexOf("Metamodule") >= 0 || lg.indexOf("metamodule") >= 0)
+        tip = "\n\n提示：元模块（NoMount）有待重启的变更，ksud 会暂时阻止安装。\n请先重启手机，再回来更新。";
+      infoBox(name + " 更新失败", errText(d.err) + tip + (d.path ? ("\n\n更新包：" + d.path) : "") +
+        (lg ? ("\n\n安装输出：\n" + lg) : ""), "知道了");
       load(false);
       if(d.err === "download_failed") toast("下载不完整，可换网络后重试");
     }
@@ -870,7 +891,8 @@ function pollUpdate(id, n){
 function errText(e){
   var m = {fetch_failed:"获取更新信息失败（网络不通？）", no_update:"已经是最新版本", no_zipurl:"更新信息里没有下载地址",
     download_failed:"下载更新包失败（可换网络重试）", install_failed:"刷入失败（更新包已下载）",
-    no_module:"模块不存在", no_updatejson:"该模块的 module.prop 没有 updateJson 更新源", no_task:"没有进行中的更新"};
+    no_module:"模块不存在", no_updatejson:"该模块的 module.prop 没有 updateJson 更新源", no_task:"没有进行中的更新",
+    no_installer:"没有可用的模块安装器（ksud / magisk / apd）"};
   return m[e] || ("错误：" + (e || "unknown"));
 }
 
@@ -975,10 +997,13 @@ function scheduleUpdates(force){
 }
 var UPD_AUTO_MS = 3600000, _updHour = null;
 function updAutoLast(){ var v=0; try{ v=parseInt(localStorage.getItem("hub.updAutoAt")||"0",10)||0; }catch(e){} return v; }
+var UPD_TTL_MS = 10 * 60 * 1000;
 function maybeAutoUpdates(){
-  // 打开面板不自动联网查更新：联网检测会长时间占用管理器的执行通道，点卡片会明显卡顿。
-  // 需要检查时点顶部「更新」胶囊即可（手动）。
-  return;
+  // 本地缓存超过 10 分钟就自动复查一次；手动点顶部「更新」胶囊可随时强制刷新。
+  if(S.updState === "loading") return;
+  var last = updAutoLast();
+  if(last && (Date.now() - last) < UPD_TTL_MS) return;
+  scheduleUpdates(false);
 }
 function selfVer(){ try{ var m = document.querySelector("meta[name=hub-ver]"); return m ? m.getAttribute("content") : ""; }catch(e){ return ""; } }
 function restoreUpdCache(){
@@ -993,6 +1018,7 @@ function restoreUpdCache(){
     return;
   }
   S.upd = c.d; S.updAt = c.at || 0; S.updState = "done"; render();
+  if(S.updAt && (Date.now() - S.updAt) > UPD_TTL_MS) setTimeout(maybeAutoUpdates, 1200);
 }
 function startUpdTimer(){
   if(_updHour) clearInterval(_updHour);
