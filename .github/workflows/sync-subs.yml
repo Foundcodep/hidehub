@@ -1,17 +1,24 @@
-# 用法：复制到仓库的 .github/workflows/sync-subs.yml
-# 定时 + 手动 + 包变化时：同步所有子模块到 subs/，重新生成 subs/manifest.json 并提交回 main
+# 定时 + 手动 + 关键文件变化时：从各上游同步子模块到 subs/，
+# 生成指向 OpenList 的清单，上传变化的包到 NAS，再提交回 main。
 name: sync-subs
-
 on:
   schedule:
-    # 每小时跑一次（UTC 时间第 17 分钟）
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      full_sync:
+        description: "重新上传 subs/ 下全部 zip（修复 NAS 缺文件）"
+        required: false
+        type: boolean
+        default: false
   push:
     paths:
       - "src/payload/modules/**"
       - "subs/*.zip"
+      - "subs/manifest.json"
       - "tools/sync_subs.py"
+      - "tools/upload_openlist.py"
+      - ".github/workflows/sync-subs.yml"
 
 permissions:
   contents: write
@@ -19,12 +26,45 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OPENLIST_URL: ${{ secrets.OPENLIST_URL || 'https://v6.52n.cc:8005' }}
+      OPENLIST_SHARE_URL: ${{ secrets.OPENLIST_SHARE_URL || 'https://v6.52n.cc:8005/sd/hidehub' }}
     steps:
       - uses: actions/checkout@v4
       - name: Sync sub-modules and manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/sync_subs.py
+        run: |
+          python3 tools/sync_subs.py --base-url "${OPENLIST_SHARE_URL}/subs/"
+      - name: Collect changed files
+        run: |
+          {
+            echo "subs/manifest.json"
+            if [ "${{ inputs.full_sync }}" = "true" ]; then
+              find subs -maxdepth 1 -name '*.zip' -print
+            else
+              git diff --name-only HEAD -- 'subs/*.zip'
+              git ls-files --others --exclude-standard -- 'subs/*.zip'
+            fi
+          } | sort -u > /tmp/openlist-files.txt
+          echo "Files to upload:"
+          cat /tmp/openlist-files.txt
+      - name: Upload changed sub-modules to OpenList
+        env:
+          OPENLIST_USERNAME: ${{ secrets.OPENLIST_USERNAME }}
+          OPENLIST_PASSWORD: ${{ secrets.OPENLIST_PASSWORD }}
+        run: |
+          if [ -z "$OPENLIST_USERNAME" ] || [ -z "$OPENLIST_PASSWORD" ]; then
+            echo "::error::请在仓库 Settings → Secrets and variables → Actions 添加 OPENLIST_USERNAME 与 OPENLIST_PASSWORD"
+            exit 1
+          fi
+          mapfile -t files < /tmp/openlist-files.txt
+          python3 tools/upload_openlist.py \
+            --target-dir /hidehub/subs \
+            --public-base "${OPENLIST_SHARE_URL}" \
+            --share-root /hidehub \
+            "${files[@]}"
       - name: Commit changes
         run: |
           git config user.name "hidehub-sync"
@@ -35,7 +75,6 @@ jobs:
             exit 0
           fi
           git commit -m "chore: sync sub-modules [skip ci]"
-          # 同时有别的提交时可能 non-fast-forward：先 rebase 再推，最多试 5 次
           for i in 1 2 3 4 5; do
             git push origin HEAD:${{ github.ref_name }} && exit 0
             echo "push 失败，第 $i 次重试…"

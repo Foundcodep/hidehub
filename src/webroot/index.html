@@ -568,14 +568,6 @@ function devChip(){
   var on = !!(S.data && S.data.dev);
   return '<span class="chip devchip">USB调试 <span class="sw'+(on?" on":"")+'" data-dev></span></span>';
 }
-function mirrorChip(){
-  var pre = (CFG && CFG.subs && CFG.subs.mirror_prefix) || "";
-  var nm = pre ? String(pre).replace(/^https?:\/\//, "").replace(/\/$/, "") : "直连";
-  if(!pre) for(var i=0;i<MIRRORS.length;i++){ if(MIRRORS[i].prefix===pre) nm=MIRRORS[i].name; }
-  return '<span class="chip" id="mirrorChip" style="cursor:pointer">加速 <b>'+esc(nm)+'</b> · 测速</span>';
-}
-var MIRRORS = [];
-
 var _subsAt = 0, _subsLoading = false;
 function loadSubs(force){
   if(_subsLoading) return;
@@ -602,15 +594,15 @@ function renderSubs(){
   if(miss + upd === 0){ box.innerHTML = ""; return; }
   var h = '<section class="card"><div class="head"><div class="tt"><div class="nm">子模块'+
     '<span class="sbadge">'+(miss>0 ? miss+' 未安装' : '')+(miss>0&&upd>0 ? ' / ' : '')+(upd>0 ? upd+' 可更新' : '')+'</span>'+
-    '</div><div class="ver">未安装可直接点「下载」；已装同名模块会比对版本</div></div></div>';
+    '</div><div class="ver">下载后自动交给管理器刷入；已装同名模块会比对版本</div></div></div>';
   h += '<div class="acts">';
-  if(miss > 0) h += '<div class="btn primary" data-submode="miss">全部下载（'+miss+'）</div>';
+  if(miss > 0) h += '<div class="btn primary" data-submode="miss">全部安装（'+miss+'）</div>';
   if(upd > 0) h += '<div class="btn" data-submode="upd">全部更新（'+upd+'）</div>';
   h += '</div>';
   for(var j=0;j<d.items.length;j++){
     var it = d.items[j];
     if(it.state === "latest") continue;
-    var label = it.state === "missing" ? "下载" : "更新";
+    var label = it.state === "missing" ? "下载安装" : "更新";
     var desc = it.state === "missing"
       ? ("未安装 · 安装 "+esc(it.ver||("v"+it.vc)))
       : ("已装 vc"+it.cur+" → 最新 "+esc(it.ver||("v"+it.vc)));
@@ -635,28 +627,94 @@ function installAllSubs(mode){
   if(!todo.length){ toast("没有需要处理的子模块"); return; }
   S.busy = true;
   var idx = 0;
+  var okList = [], skippedList = [], failList = [], hadInstall = false;
+  function failItem(it, err, log){
+    failList.push({name: it.name, id: it.id, err: err || "unknown", log: log || ""});
+  }
+  function showBatch(it, st){
+    $("sheetTitle").textContent = "安装子模块（" + idx + "/" + todo.length + "）";
+    var pct = ((idx - 1) / todo.length) * 100;
+    var text = it.name + "\n";
+    if(!st){ text += "正在检查更新信息…"; }
+    else if(st.stage === "install"){
+      pct = (idx / todo.length) * 100;
+      text += "下载完成，已交给管理器刷入…" + (st.log ? ("\n" + String(st.log).slice(-600)) : "");
+    } else if(st.stage === "download"){
+      var got = Number(st.got) || 0, total = Number(st.total) || 0;
+      if(total > 0) pct = ((idx - 1) + Math.min(1, got / total)) / todo.length * 100;
+      else if(typeof st.pct === "number") pct = ((idx - 1) + st.pct / 100) / todo.length * 100;
+      text += "正在下载 " + mbText(got) + (total > 0 ? (" / " + mbText(total)) : "") + "…";
+    } else {
+      text += "正在获取更新信息…";
+    }
+    if(okList.length) text += "\n\n已安装 " + okList.length + " 个";
+    if(failList.length) text += "\n失败 " + failList.length + " 个";
+    $("sheetText").textContent = text;
+    setBar(pct, false);
+  }
+  function finish(){
+    S.busy = false;
+    closeSheet();
+    loadSubs(true); load(true);
+    var lines = "";
+    if(okList.length) lines += "已下载并刷入（重启后生效）：\n" + okList.join("、") + "\n\n";
+    if(skippedList.length) lines += "已是最新，跳过：\n" + skippedList.join("、") + "\n\n";
+    if(failList.length){
+      lines += "失败（可回到子模块列表单独重试）：\n";
+      for(var z = 0; z < failList.length; z++){
+        lines += "· " + failList[z].name + "：" + errText(failList[z].err) + "\n";
+        if(failList[z].log) lines += "  " + String(failList[z].log).slice(-400).replace(/\n+/g, "\n  ") + "\n";
+      }
+    }
+    var title = failList.length ? "子模块处理完成（有失败）" : "子模块全部处理完成";
+    if(hadInstall){
+      showSheet(title, lines + "请重启手机，让新刷入的模块生效。", "立即重启", "稍后", false, doReboot);
+    } else {
+      infoBox(title, lines || "没有可处理的项目", "知道了");
+    }
+  }
   function step(){
-    if(idx >= todo.length){ S.busy=false; closeSheet(); toast("子模块全部处理完成"); loadSubs(true); load(true); return; }
+    if(idx >= todo.length){ finish(); return; }
     var it = todo[idx++];
-    $("sheetTitle").textContent = "安装子模块";
-    $("sheetText").textContent = it.name + "（" + (idx) + "/" + todo.length + "）\n下载并从管理器安装…";
-    setBar((idx-1)*100/todo.length, true);
-    sh("update " + it.id, 300000).then(function(t){
+    showProgress("安装子模块（" + idx + "/" + todo.length + "）", it.name + "\n正在检查更新信息…");
+    showBatch(it, null);
+    sh("update " + it.id, 20000).then(function(t){
       var r = parseOut(t);
-      if(r && r.skipped){ step(); return; }
-      if(!r || (!r.started && !r.running)){ step(); return; }
-      waitSub(it.id, 0, step);
+      if(r && r.skipped){ skippedList.push(it.name); step(); return; }
+      if(!r || (!r.started && !r.running)){ failItem(it, (r && r.err) || "start_failed"); step(); return; }
+      waitSub(it, 0);
     });
   }
-  function waitSub(id, n, next){
-    if(n > 600){ next(); return; }
-    sh("updatestatus " + id, 20000).then(function(t){
+  function waitSub(it, n){
+    if(n > 1800){
+      sh("reset " + it.id, 15000).then(function(){ failItem(it, "timeout"); step(); });
+      return;
+    }
+    sh("updatestatus " + it.id, 15000).then(function(t){
       var r = parseOut(t);
-      if(!r || r.running){ setTimeout(function(){ waitSub(id, n+1, next); }, 1000); return; }
-      next();
+      if(!r || (r.err === "no_task" && n < 6)){
+        setTimeout(function(){ waitSub(it, n+1); }, 800); return;
+      }
+      if(r.running){
+        showBatch(it, r);
+        var key = (r.stage || "") + "|" + (r.got || 0) + "|" + (r.pct || 0) + "|" + (r.log || "");
+        if(!it._bm || it._bm.key !== key) it._bm = {key: key, t: Date.now()};
+        else if(Date.now() - it._bm.t > (r.stage === "install" ? 180000 : 75000)){
+          delete it._bm;
+          sh("reset " + it.id, 15000).then(function(){ failItem(it, "stalled"); step(); });
+          return;
+        }
+        setTimeout(function(){ waitSub(it, n+1); }, 1000); return;
+      }
+      delete it._bm;
+      if(r.ok && (r.skipped || r.err === "no_update")){ skippedList.push(it.name); step(); return; }
+      if(r.ok && r.installed){
+        hadInstall = true; okList.push(it.name); it.pend = true; step(); return;
+      }
+      failItem(it, r.err || "unknown", r.log || "");
+      step();
     });
   }
-  showProgress("正在安装子模块", "准备中…");
   step();
 }
 
@@ -677,8 +735,7 @@ function render(){
     chip('组件 <b>'+onCount+'/'+(primaryShown||3)+'</b> 已启用', onCount===primaryShown?"ok":"") +
     updChip() +
     selfChip() +
-    devChip() +
-    mirrorChip();
+    devChip();
 
   var html = "", extras = "", extraCount = 0;
   for(var k=0;k<items.length;k++){
@@ -921,7 +978,7 @@ function promptSelfUpdate(){
   cacheSet("hub.selfPromptVer", ver);
   showSheet("面板有更新 " + ver,
     "当前：" + (u.curv || "v?") + "\n最新：" + ver +
-    "\n\n从 GitHub 更新源下载并刷入新包？刷入后重启生效。",
+    "\n\n从 OpenList 更新源下载并刷入新包？刷入后重启生效。",
     "更新", "稍后", false,
     function(){ startUpdate('hidehub'); });
 }
@@ -932,6 +989,7 @@ function subsItem(id){
   return null;
 }
 function startUpdate(id){
+  if(S.busy){ toast("正在处理中，请稍候"); return; }
   var it = itemById(id) || subsItem(id);
   if(!it && id !== 'hidehub') return;
   var nm = it ? it.name : "一键隐藏";
@@ -993,8 +1051,11 @@ function pollUpdate(id, n){
       var gotNow = Number(d.got) || 0;
       if(gotNow !== mk.got){ mk.got = gotNow; mk.t = Date.now(); }
       else if((d.stage === "download" || d.stage === "check") && (Date.now() - mk.t) > 45000){
-        delete _updMark[id]; sh("reset " + id); hideProgress();
-        showSheet(name + " 下载卡住", "超过 45 秒没有任何进展，下载进程可能被系统结束了。\n点「重试」会重新开始下载。", "重试", "稍后", false, function(){ retryUpdate(id); });
+        delete _updMark[id];
+        sh("reset " + id).then(function(){
+          hideProgress();
+          showSheet(name + " 下载卡住", "超过 45 秒没有任何进展，任务已停止。\n点「重试」会重新开始下载。", "重试", "稍后", false, function(){ retryUpdate(id); });
+        });
         return;
       }
       updBar(d, name);
@@ -1033,8 +1094,10 @@ function pollUpdate(id, n){
 function errText(e){
   var m = {fetch_failed:"获取更新信息失败（网络不通？）", no_update:"已经是最新版本", no_zipurl:"更新信息里没有下载地址",
     download_failed:"下载更新包失败（可换网络重试）", install_failed:"刷入失败（更新包已下载）",
-    no_module:"模块不存在", no_updatejson:"该模块的 module.prop 没有 updateJson 更新源", no_task:"没有进行中的更新",
-    no_installer:"没有可用的模块安装器（ksud / magisk / apd）"};
+    no_module:"模块不存在", no_updatejson:"更新清单里没有这个模块", no_task:"没有进行中的更新",
+    no_installer:"没有可用的模块安装器（ksud / magisk / apd）", interrupted:"后台任务被系统中断，请重试",
+    stalled:"长时间没有进展，任务已停止，请重试", timeout:"处理超时，任务已停止，请重试",
+    start_failed:"无法启动下载安装任务，请重试"};
   return m[e] || ("错误：" + (e || "unknown"));
 }
 
@@ -1274,21 +1337,10 @@ function renderCfg(){
   h+=selRow("manager","manager","按哪个管理器写内核特性",mg.manager,[["auto","自动识别"],["ksu","KernelSU"],["finasu","FinaSU"]]);
   h+='</section>';
 
-  var sb=c.subs||{};
-  h+='<section class="card cfgsec"><div class="nm">GitHub 下载加速</div>';
-  h+='<div class="ver" style="white-space:normal">子模块/更新包下载可走公共 GitHub 加速器，可先测速再手动选择</div>';
-  h+='<div class="fld"><div class="fl"><b>当前加速器</b><i>subs.mirror_prefix</i></div><select class="inp" id="mirrorSel" data-sec="subs" data-key="mirror_prefix">';
-  h+='<option value=""'+(String(sb.mirror_prefix||"")===""?' selected':'')+'>直连 GitHub（不用加速）</option>';
-  var _ms=(c.mirrors||[]);
-  for(var mi=0; mi<_ms.length; mi++){
-    var mm=_ms[mi];
-    if(!mm.prefix) continue;
-    h+='<option value="'+esc(mm.prefix)+'"'+(String(sb.mirror_prefix||"")===mm.prefix?' selected':'')+'>'+esc(mm.name)+'（'+esc(mm.prefix)+'）</option>';
-  }
-  h+='</select></div>';
-  h+='<div class="acts"><button class="btn" type="button" id="mirrorTest2">测速</button></div>';
-  h+='<div id="mirrorRes"></div>';
-  h+='<div class="hint">测速会下载 subs 里的 UFCS.zip（约 1MB）比较耗时；选好后点上方「保存并应用」，之后安装和面板下载都会走它。留空=直连。</div></section>';
+  var src=c.source||{};
+  h+='<section class="card cfgsec"><div class="nm">OpenList 更新源</div>';
+  h+='<div class="ver" style="white-space:normal;word-break:break-all">主模块：'+esc(src.main||"未设置")+'<br>子模块：'+esc(src.manifest||"未设置")+'</div>';
+  h+='<div class="hint">主模块与子模块统一走 OpenList；GitHub Actions 自动把新包同步到 NAS。</div></section>';
 
   var hr=c.hma?c.hma.rules:0;
   h+='<section class="card cfgsec"><div class="nm">HMA 隐藏规则</div><div class="ver" style="white-space:normal">使用包内 hma_config.json，当前约 '+esc(String(hr))+' 条</div>';
@@ -1315,7 +1367,7 @@ function loadCfgSilent(){
     var t = rr ? rr.out : "";
     _cfgLoading = false;
     var d = parseOut(t);
-    if(d && d.ok){ CFG = d; if(d.mirrors) MIRRORS = d.mirrors; var mc=$("mirrorChip"); render(); }
+    if(d && d.ok){ CFG = d; render(); }
   });
 }
 
@@ -1325,7 +1377,7 @@ function loadCfg(){
   shAsync("cfgget", "cfgget", 30000).then(function(rr){
     var t = rr ? rr.out : "";
     var d=parseOut(t);
-    if(d && d.ok){ CFG=d; if(d.mirrors) MIRRORS=d.mirrors; renderCfg(); render(); }
+    if(d && d.ok){ CFG=d; renderCfg(); render(); }
     else $("cfgBody").innerHTML='<div class="card"><div class="ver">读取配置失败：'+esc(String(t||"").slice(0,200))+'</div></div>';
   });
 }
@@ -1433,36 +1485,6 @@ function showTab(name){
   if(cv) cv.hidden=(name!=="cfg");
   if(name==="cfg" && !CFG) loadCfg();
 }
-function renderMirrorRes(d){
-  var box=$("mirrorRes"); if(!box) return;
-  var items=(d&&d.items)||[];
-  var h="";
-  for(var i=0;i<items.length;i++){
-    var it=items[i];
-    var st = it.ok ? (it.ms+" ms · "+it.kb+" KB/s") : (it.err==="not_supported"?"不支持该链接":(it.err==="timeout"?"超时":"失败"));
-    var cls = it.ok ? (it.ms<1500?"m ok":"m") : "m bad";
-    h+='<div class="fld"><div class="fl"><b>'+esc(it.name)+'</b><i>'+esc(it.prefix||"直连")+'</i></div>'+
-       '<span class="'+cls+'">'+esc(st)+'</span>'+
-       '<button class="btn" type="button" style="flex:0 0 auto;height:28px;min-width:0;padding:0 8px;font-size:11px" data-mirror-pick="'+esc(it.prefix||"")+'">选用</button></div>';
-  }
-  box.innerHTML = h || '<div class="hint">没有测速结果</div>';
-}
-function testMirrors(){
-  if(S.busy) return;
-  if(!CFG) return;
-  S.busy=true;
-  showProgress("正在测速 GitHub 加速器","依次下载约 1MB 测试文件，最多 20 秒一个…");
-  shAsync("mirrortest", "mirrortest", 150000).then(function(rr){
-    S.busy=false;
-    closeSheet();
-    var d=parseOut(rr ? rr.out : "");
-    if(!d || !d.items){ toast("测速失败"); return; }
-    renderMirrorRes(d);
-    var ok=0; for(var i=0;i<d.items.length;i++) if(d.items[i].ok) ok++;
-    toast("测速完成，可用 " + ok + " 个");
-  });
-}
-
 function bindCfg(){
   var tabs=document.querySelectorAll("#tabs .tab");
   for(var i=0;i<tabs.length;i++){
@@ -1481,13 +1503,6 @@ function bindCfg(){
     var el=ev.target;
     if(!el || !el.closest) return;
     if(el.closest("[data-hma-reload]")){ hmaReload(); return; }
-    if(el.id === "mirrorTest" || el.id === "mirrorTest2" || el.id === "mirrorChip"){ testMirrors(); return; }
-    var mp=el.closest("[data-mirror-pick]");
-    if(mp){
-      var sel=$("mirrorSel");
-      if(sel){ sel.value=mp.getAttribute("data-mirror-pick")||""; toast("已选择，点「保存并应用」生效"); }
-      return;
-    }
   }, false);
 }
 

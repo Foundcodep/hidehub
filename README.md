@@ -2,9 +2,10 @@
 
 KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge 和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.47**（versionCode 147）
-- 主包体积：约 **2 MB**（只装面板与配置；子模块在面板「子模块」区按需下载安装，LSPosed 需手动刷入）
-- 更新源：`https://github.com/Foundcodep/hidehub/releases/latest/download/update.json`
+- 当前版本：**1.48**（versionCode 148）
+- 主包体积：约 **2.9 MB**（包含面板、配置和精简静态 curl；子模块仍在面板「子模块」区按需下载安装，LSPosed 需手动刷入）
+- 主模块更新源：`https://v6.52n.cc:8005/sd/hidehub/update.json`
+- 子模块清单：`https://v6.52n.cc:8005/sd/hidehub/subs/manifest.json`
 - 最低要求：Android 10 (API 29)+，arm64 设备
 
 ---
@@ -12,13 +13,14 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 ## 特性
 
 - **一个面板**：WebUI 里用卡片展示每个子模块的状态（启用/停用、App 是否安装、隐藏规则条数、Zygisk 是否运行、是否待重启），可打开模块自己的界面或 App、开关模块、执行 `action.sh`、卸载。
-- **全部配置页**：在面板里直接编辑并重新应用全部配置——Zygisk Next、SUSFS 管理器、内核特性、Kill UID 包名、FuseHide 包名、管理器识别、HMA 规则重载、GitHub 下载加速。
-- **GitHub 下载加速器（可选 + 测速）**：面板顶部「USB调试」旁边的「加速」胶囊可直接测速；完整选项在「全部配置 → GitHub 下载加速」。可手动选用直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr 之一，写入 `subs.conf` 的 `mirror_prefix`，之后面板检测更新、下载子模块与更新包都会优先走它，失败再回退直连。默认留空 = 纯直连。
+- **全部配置页**：在面板里直接编辑并重新应用全部配置——Zygisk Next、SUSFS 管理器、内核特性、Kill UID 包名、FuseHide 包名、管理器识别、HMA 规则重载；可查看当前 OpenList 更新源。
+- **OpenList 更新源**：主模块和子模块统一从自己的 OpenList 永久分享地址下载，不再需要手机直连 GitHub，也不使用任何第三方加速镜像。全部配置页显示当前主模块与子模块地址。
+- **内置 HTTPS 回退**：附带 `bin/curl`（精简静态 curl 8.11.1 + mbedTLS 3.6.2，约 900 KB），自动使用 Android 系统 DNS 与 CA；手机 BusyBox 无法处理 NAS 的 ECDSA 证书时自动回退，下载过程仍由脚本校验 ZIP 完整性与模块 id。
 - **安装时自选方式**：刷入时用音量键选择「全新安装（清空 /data/adb 旧残留）」或「覆盖安装（保留现有数据）」，15 秒不按键自动判断。
 - **面板里装子模块**：刷入只装面板与配置。打开面板后「子模块」区列出全部子模块状态：未安装 → 安装，版本较旧 → 更新，版本相同 → 跳过；也可点「全部安装 / 更新」。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
 - **LSPosed 手动安装**：不在自动安装/自动补装清单内，避免与 HMA 隐藏规则冲突（HMA 模板已移除 `org.lsposed.manager`）；面板仍可显示并打开已装的 LSPosed 管理器。
-- **GitHub Actions 自动同步**：每小时检查一次上游更新并把最新子模块提交到 `subs/`；推送形如 `v1.41` 的 tag 自动打包发布和生成 `update.json`。
+- **GitHub Actions 自动同步**：每小时检查一次上游更新，把最新子模块和清单上传到 OpenList 并提交到 `subs/`；推送形如 `v1.48` 的 tag 自动打包、上传主模块与 `update.json` 到 OpenList，同时创建 GitHub Release 备份。
 - **开机接管**：开机脚本会恢复 Zygisk Next / LSPosed 的 `module.prop`、补跑它们被隐藏后的脚本，并重新写入 SUSFS 配置，重启后隐藏环境自动生效。
 
 ---
@@ -49,7 +51,8 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 │   ├── build_zip.py         打包主模块 ZIP（ZIP_STORED、固定时间戳）
 │   ├── make_github_update.py 生成 update.json 并写 module.prop 的 updateJson
 │   ├── sync_subs.py         同步子模块并生成 subs/manifest.json
-│   └── README-github-update.md 更新源与发版流程详细说明
+│   ├── upload_openlist.py   上传到 OpenList 并校验匿名公开下载
+│   └── README-openlist.md   更新源、Secrets 与发版流程详细说明
 ├── .github/workflows/
 │   ├── release.yml          打 tag 自动打包发布
 │   └── sync-subs.yml        定时/手动/包变化时同步子模块
@@ -72,8 +75,8 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
    | 不按键 | 自动判断 | `/data/adb` 里有本模块痕迹 → 覆盖安装，否则全新安装 |
 
 4. 脚本只安装面板与写入配置（HMA、Zygisk Next、FuseHide、内核特性、SUSFS 等），然后重启手机。
-5. 打开面板 →「模块」页的「子模块待处理」区 → 顶部「USB调试」旁「加速」胶囊测速选加速器 → 点「安装 / 全部安装 / 更新」：
-   - 未安装 → 安装
+5. 打开面板 →「模块」页的子模块区 → 点「下载安装 / 全部安装 / 全部更新」：
+   - 未安装 → 下载后自动交给管理器刷入
    - 已装同名模块且版本较旧 → 提示更新
    - 版本相同或已装版本更高 → 跳过，不动
 6. **LSPosed 需要时手动刷入**；装好后面板仍会显示 LSPosed 卡片并可直接打开管理器。
@@ -89,14 +92,14 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 ### 模块
 
-- 顶部状态：Root、管理器、组件启用数、各模块是否最新、USB 调试、加速（测速入口）。
-- 「子模块」区：**列出全部未安装 / 可更新的子模块**。未安装 → 「下载」；已装且版本较旧 → 「更新」；版本相同或更高 → 不显示。支持一键「全部下载（N）」「全部更新（N）」，逐个下载并交给管理器安装；**全部子模块都装好且是最新时，整块自动隐藏**。
-- 首次打开先用本地缓存与 `status.json` 快照渲染，所有耗时操作（状态汇总、配置读取、子模块清单、测速、更新检测）都在后台任务里跑，界面不会被同步桥接阻塞。
+- 顶部状态：Root、管理器、组件启用数、各模块是否最新、USB 调试。
+- 「子模块」区：**列出全部未安装 / 可更新的子模块**。未安装 → 「下载安装」；已装且版本较旧 → 「更新」；版本相同或更高 → 不显示。支持一键「全部安装（N）」「全部更新（N）」，逐个下载并交给管理器安装，逐项显示下载、安装和最终成功/失败结果；**全部子模块都装好且是最新时，整块自动隐藏**。
+- 首次打开先用本地缓存与 `status.json` 快照渲染，所有耗时操作（状态汇总、配置读取、子模块清单、更新检测）都在后台任务里跑，界面不会被同步桥接阻塞。
 - 每个子模块一张卡片：状态、版本、App 是否安装、HMA 规则条数、Zygisk 运行状态、待重启提示；可打开 App / WebUI、开关模块、卸载、执行。
 - 顶部「更新」胶囊：
   - 有可更新模块时点开列表，点卡片即可更新
   - 「已是最新」也可点击复查；本地缓存超过 10 分钟会自动后台复查
-  - 更新流程：拉版本 → 比 `versionCode`，相同直接跳过 → 下载（镜像优先）→ 交给 `ksud` / `magisk` / `apd` 安装 → 弹窗实时显示安装输出 → 重启生效
+  - 更新流程：从 OpenList 更新清单拉版本 → 比 `versionCode`，相同直接跳过 → 从 OpenList 下载并校验 ZIP → 交给 `ksud` / `magisk` / `apd` 安装 → 弹窗实时显示安装输出 → 重启生效
   - 失败时会显示完整安装输出；若被元模块拦截（`Metamodule installation blocked`），会提示先重启手机
 
 ### 全部配置
@@ -124,17 +127,16 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 ### 子模块如何保持最新
 
-三层保障：
+两层保障：
 
-1. **GitHub Actions 定时同步**（`.github/workflows/sync-subs.yml`）
+1. **GitHub Actions 同步到 OpenList**（`.github/workflows/sync-subs.yml`）
    - 每小时第 17 分钟运行，也可在 Actions 页面手动 Run workflow。
-   - 读取 `subs/` 里每个 zip 的 `module.prop`：有 `updateJson` 的查上游，登记在 `tools/sync_subs.py` `RELEASE_SOURCES` 的读 GitHub Release，有新版就下载并校验 ZIP 与 `id`，然后重写 `subs/manifest.json` 并提交回 `main`。
-2. **手机安装 / 面板「执行」**
-   - `lib.sh` 拉 `subs/manifest.json`，比本地缓存新就下载；下载后再用 zip 自带 `updateJson` 直查一次上游（`ain_refresh_sub_direct`），有更新立刻替换。
-   - 下载**直连优先**，默认不走任何镜像加速（手机有代理/能直连 GitHub 时最快）。只直连失败，且 `src/payload/config/subs.conf` 里 `mirror=1` 时，才回退 `jsDelivr` / `ghproxy.net` / `gh-proxy.com` / `ghfast.top`。
-   - 下载校验 ZIP 完整性与 `module.prop` 的 `id`。
-3. **面板检测更新**
-   - 先查模块自带 `updateJson`，再用 `subs/manifest.json` 兜底；同版本跳过；有更新可一键下载安装。
+   - 读取 `subs/` 里每个 zip 的 `module.prop`：有 `updateJson` 的查上游，登记在 `tools/sync_subs.py` `RELEASE_SOURCES` 的读 GitHub Release，有新版就下载并校验 ZIP 与 `id`。
+   - 用 `tools/sync_subs.py` 生成地址全部指向 OpenList 的 `subs/manifest.json`，再用 `tools/upload_openlist.py` 上传变化的 ZIP 与清单到 NAS，并匿名回读校验；随后把清单和 ZIP 提交回 `main` 作为备份。
+2. **手机安装 / 面板检测与更新**
+   - `lib.sh` 与 `hub.sh` 拉 OpenList 的 `subs/manifest.json`，按 `versionCode` 检测和下载子模块；主模块只读 `module.prop` 中指向 OpenList 的 `updateJson`。
+   - 子模块不再由手机查询各上游 GitHub Release/updateJson；OpenList 是唯一的安装与更新清单来源。下载校验 ZIP 完整性与 `module.prop` 的 `id`。
+   - 同版本跳过；有更新可一键下载安装；批量安装逐个等待下载与刷入完成，并汇总成功、跳过与失败项。
 
 手动更新没有更新源的模块：把新版 zip 覆盖到 `subs/` 同名文件（如 `subs/UFCS.zip`）并提交，`push` 会触发重新生成清单，之后手机检测/安装即可拿到新版。
 
@@ -142,32 +144,27 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 ## 更新源与下载通道
 
-### GitHub 下载加速器
+### OpenList 更新源
 
-- 面板：**全部配置 → GitHub 下载加速**，点「测速」逐个测（直连 / ghproxy.net / gh-proxy.com / ghfast.top / jsDelivr），
-  结果里显示耗时（ms）和速度（KB/s），点「选用」再点「保存并应用」即可生效。
-- 配置项（`src/payload/config/subs.conf`）：
-  - `mirror_prefix=`：选中的加速器前缀（如 `https://ghproxy.net/`）；留空 = 直连
-  - `mirror=0|1`：未选加速器时，是否在直连失败后自动回退默认镜像（默认 0）
-- 生效范围：面板更新检测（`hub.sh`）、下载更新包、刷入时拉取子模块（`lib.sh`）、面板自动补装子模块。
-  选定加速器后一律「加速器优先 → 直连兜底」；测速时只要求能下到内容即算可用。
-
-
-- 子模块/清单下载默认**直连 GitHub**；镜像加速由 `src/payload/config/subs.conf` 的 `mirror` 控制：`0`（默认）=只直连，`1`=直连失败后回退镜像（jsDelivr / ghproxy / gh-proxy / ghfast）。
+- `src/payload/config/subs.conf` 的 `manifest` 和 `base` 指向 `https://v6.52n.cc:8005/sd/hidehub/subs/`。
+- `src/module.prop` 的 `updateJson` 指向 `https://v6.52n.cc:8005/sd/hidehub/update.json`。
+- OpenList 后台匿名访客关闭，因此使用账号目录下的**永久公开分享**：分享 ID `hidehub`，目录为账号基础路径下的 `hidehub`。匿名读取入口是 `https://v6.52n.cc:8005/sd/hidehub/`；更新文件始终覆盖到同一位置，地址不变。
+- GitHub Actions 使用仓库 Secrets `OPENLIST_URL`（可选）、`OPENLIST_SHARE_URL`（可选）、`OPENLIST_USERNAME`、`OPENLIST_PASSWORD` 登录并上传。不要把账号密码写入仓库文件。
+- 当前 OpenList 页面显示版本 `v4.2.10`；服务实现的公开分享路径是 `/sd/<分享ID>/...`。NAS 上的 `hidehub/` 目录需与分享对象保持一致。
 
 - 主包更新走 `src/module.prop` 的 `updateJson`：
 
   ```
-  updateJson=https://github.com/Foundcodep/hidehub/releases/latest/download/update.json
+  updateJson=https://v6.52n.cc:8005/sd/hidehub/update.json
   ```
 
 - Release 里的 `update.json`：
 
   ```json
   {
-    "version": "1.40",
-    "versionCode": 140,
-    "zipUrl": "https://github.com/Foundcodep/hidehub/releases/download/v1.40/hidehub-v1.40.zip"
+    "version": "1.48",
+    "versionCode": 148,
+    "zipUrl": "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.48.zip"
   }
   ```
 
@@ -180,11 +177,11 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 
 1. 修改 `src/module.prop` 的 `version` 与 `versionCode`（`versionCode` 必须递增）。
 2. 提交并推送 `main`。
-3. 打 tag 并推送，GitHub Actions 会自动打包、生成 `update.json` 并创建 Release：
+3. 打 tag 并推送，GitHub Actions 会自动打包、生成指向 OpenList 的 `update.json`、上传主模块到 NAS，并创建 GitHub Release 备份：
 
    ```bash
-   git tag v1.41
-   git push origin v1.41
+   git tag v1.48
+   git push origin v1.48
    ```
 
 4. 手机面板「更新」即可看到新版本，点更新直接下载并由管理器安装，重启生效。
@@ -192,12 +189,17 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 手工方式（不跑 Actions）：
 
 ```bash
-python3 tools/build_zip.py --src src --out "hidehub-v1.41.zip"
-python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.41 \
-    --zip "hidehub-v1.41.zip" --out update.json
+python3 tools/build_zip.py --src src --out "hidehub-v1.48.zip"
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.48 \
+    --zip "hidehub-v1.48.zip" --zip-url "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.48.zip" \
+    --out update.json
+OPENLIST_USERNAME=你的上传账号 OPENLIST_PASSWORD=你的密码 \
+python3 tools/upload_openlist.py --base-url https://v6.52n.cc:8005 \
+    --target-dir /hidehub --public-base https://v6.52n.cc:8005/sd/hidehub \
+    --share-root /hidehub hidehub-v1.48.zip update.json
 ```
 
-把 `hidehub-v1.41.zip` 与 `update.json` 上传到同一个 Release（tag 与 `--tag` 一致）。
+`--zip-url` 让 GitHub Release 里的 `update.json` 也指向 OpenList。详细配置见 `tools/README-openlist.md`。
 
 同步子模块（本地有改动时）：
 

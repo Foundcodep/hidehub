@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--repo", default="Foundcodep/hidehub", help="OWNER/REPO，默认 Foundcodep/hidehub")
     ap.add_argument("--tag", required=True, help="GitHub Release tag，如 v1.32")
     ap.add_argument("--zip", required=True, help="Release 里的附件文件名（建议纯 ASCII，如 hidehub-v1.33.zip；中文名在 GitHub API 上传时可能被截断）")
+    ap.add_argument("--zip-url", default="", help="直接指定 update.json 的 zipUrl（例如 OpenList 公开地址）；留空沿用 GitHub Release 地址")
     ap.add_argument("--version", default="", help="显示版本号，默认从 tag 去掉 v")
     ap.add_argument("--version-code", type=int, default=0, help="versionCode，默认从 src/module.prop 读")
     ap.add_argument("--out", default="update.json", help="输出文件")
@@ -53,7 +54,7 @@ def main():
             for p in parts: vc = vc * 100 + p
 
     # GitHub Release 直链（浏览器可下，curl 会跟随 302 到 objects.githubusercontent.com）
-    zip_url = "https://github.com/%s/releases/download/%s/%s" % (a.repo, a.tag, quote(a.zip))
+    zip_url = a.zip_url or ("https://github.com/%s/releases/download/%s/%s" % (a.repo, a.tag, quote(a.zip)))
     raw_base = a.raw_base.rstrip("/") or ("https://github.com/%s/releases/latest/download" % a.repo)
     upd = {
         "version": version,

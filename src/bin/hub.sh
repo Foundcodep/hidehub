@@ -511,8 +511,15 @@ status_json(){
 http_fetch(){ # $1=url $2=out $3=超时秒
   _u=$1; _o=$2; _t=${3:-12}
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --max-time "$_t" --connect-timeout 8 "$_u" -o "$_o" 2>/dev/null
-    return $?
+    if curl -fsSL --max-time "$_t" --connect-timeout 8 "$_u" -o "$_o" 2>/dev/null && [ -s "$_o" ]; then
+      return 0
+    fi
+    rm -f "$_o" 2>/dev/null
+  fi
+  # Android 自带 BusyBox 的 TLS 可能不识别 ECDSA 证书；优先用随包的静态 curl
+  if [ -x "$MODDIR/bin/curl" ]; then
+    "$MODDIR/bin/curl" -fsSL --max-time "$_t" --connect-timeout 8 "$_u" -o "$_o" 2>/dev/null && [ -s "$_o" ] && return 0
+    rm -f "$_o" 2>/dev/null
   fi
   _w=""
   for _wb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
@@ -522,28 +529,20 @@ http_fetch(){ # $1=url $2=out $3=超时秒
   [ -n "$_w" ] || return 127
   $_w -q -T "$_t" -O "$_o" "$_u" >/dev/null 2>&1
 }
-# 抓取 updateJson：GitHub 直连失败时走镜像
-fetch_json(){ # $1 url, $2 out；按 subs.conf 的加速器（或直连）抓取
+# 抓取 JSON：统一直连 OpenList
+fetch_json(){ # $1 url, $2 out
   u=$1; o=$2
   ts=$(date +%s)
   qsep(){ case "$1" in *\?*) printf '&' ;; *) printf '?' ;; esac; }
-  while IFS= read -r _cand; do
-    [ -n "$_cand" ] || continue
-    rm -f "$o"
-    if http_fetch "$_cand$(qsep "$_cand")t=$ts" "$o" 15 && [ -s "$o" ]; then
-      return 0
-    fi
-  done <<EOF
-$(git_dl_candidates "$u")
-EOF
-  return 1
+  rm -f "$o"
+  http_fetch "$u$(qsep "$u")t=$ts" "$o" 15 && [ -s "$o" ]
 }
 
 json_num(){ sed -n 's/.*"versionCode"[^0-9]*\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null | head -1; }
 json_ver(){ sed -n 's/.*"version"[ ]*:[ ]*"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -1; }
 
 # ------------------------------------------------------------
-# 更新检测：面板自身与各模块卡片（GitHub update.json）
+# 更新检测：面板自身与各模块卡片统一走 OpenList（主模块 update.json + subs 清单）
 # ------------------------------------------------------------
 self_update_url(){
 	u=$(prop "$MODDIR" updateJson)
@@ -563,108 +562,12 @@ selfinfo(){ # 读取本模块 update.json 原文
 	fi
 }
 
-# ---------------- 子模块更新清单（GitHub 仓库 subs/manifest.json） ----------------
+# ---------------- 子模块更新清单（OpenList subs/manifest.json） ----------------
 subs_conf(){ # $1 = subs.conf 的键
 	_f="$MODDIR/payload/config/subs.conf"
 	[ -f "$_f" ] || return 0
 	sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*//p' "$_f" 2>/dev/null | head -1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
-mirror_prefix(){ subs_conf mirror_prefix; }
-
-mirror_catalog(){ # 输出 id|名称|前缀
-  printf '%s\n' \
-    'direct|直连 GitHub（不用加速）|' \
-    'ghproxy|ghproxy.net|https://ghproxy.net/' \
-    'ghproxy_com|gh-proxy.com|https://gh-proxy.com/' \
-    'ghfast|ghfast.top|https://ghfast.top/' \
-    'jsdelivr|jsDelivr CDN|https://cdn.jsdelivr.net/gh/'
-}
-
-mirror_apply(){ # $1=prefix $2=url → 输出加速后的 url（不适用则不输出）
-  _ma_pre=$1; _ma_url=$2
-  case "$_ma_pre" in
-    "") printf '%s\n' "$_ma_url" ;;
-    "https://cdn.jsdelivr.net/gh/")
-      case "$_ma_url" in
-        https://raw.githubusercontent.com/*)
-          _ma_rest=${_ma_url#https://raw.githubusercontent.com/}
-          _ma_usr=${_ma_rest%%/*}; _ma_rest=${_ma_rest#*/}
-          _ma_rep=${_ma_rest%%/*}; _ma_rest=${_ma_rest#*/}
-          printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_ma_usr" "$_ma_rep" "$_ma_rest"
-          ;;
-      esac
-      ;;
-    *)
-      case "$_ma_url" in
-        *github.com*|*githubusercontent.com*) printf '%s%s\n' "$_ma_pre" "$_ma_url" ;;
-      esac
-      ;;
-  esac
-}
-
-git_dl_candidates(){ # $1=url → 按优先级输出候选下载地址
-  _gd_url=$1; _gd_pre=$(mirror_prefix)
-  if [ -n "${_gd_pre:-}" ]; then
-    # 面板选了加速器：先走加速，再直连兜底
-    mirror_apply "$_gd_pre" "$_gd_url"
-    printf '%s\n' "$_gd_url"
-  else
-    printf '%s\n' "$_gd_url"
-    if [ "$(subs_conf mirror 2>/dev/null)" = "1" ]; then
-      for _gd_p in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/" "https://cdn.jsdelivr.net/gh/"; do
-        mirror_apply "$_gd_p" "$_gd_url"
-      done
-    fi
-  fi
-}
-
-cmd_mirrortest(){ # 逐个加速器测速：下载 subs 里的 UFCS.zip（约 1MB）
-  _mb=$(subs_conf base | sed 's#/*$##')
-  if [ -n "${_mb:-}" ]; then
-    _mt_url="${_mb}/UFCS.zip"
-  else
-    _mt_url=$(subs_conf manifest)
-  fi
-  _tmpf="$STATE/.mirrortest.$$"
-  _tf="$STATE/.mirrortest.t"
-  _cur=$(mirror_prefix)
-  printf '{"ok":true,"current":"%s","target":"%s","items":[' "$(json_esc "$_cur")" "$(json_esc "$_mt_url")"
-  _first=1
-  mirror_catalog | while IFS='|' read -r _mi _mn _mp; do
-    [ -n "$_mi" ] || continue
-    _cand=$(mirror_apply "$_mp" "$_mt_url")
-    [ -n "$_cand" ] || _cand=""
-    _res_ok=false; _ms=0; _kb=0; _err=""
-    if [ -z "$_cand" ]; then
-      _err="not_supported"
-    else
-      rm -f "$_tmpf" 2>/dev/null
-      _t0=$(date +%s%N)
-      if http_fetch "$_cand" "$_tmpf" 20 && [ -s "$_tmpf" ]; then
-        _t1=$(date +%s%N)
-        _ms=$(( (_t1 - _t0) / 1000000 ))
-        _sz=$(stat -c %s "$_tmpf" 2>/dev/null); [ -n "$_sz" ] || _sz=0
-        # 兜底：部分设备的 shell 算不了 64 位差值，退化成秒级测量
-        if [ "$_ms" -le 0 ] 2>/dev/null; then
-          _ms=$(( (${_t1:0:${#_t1}-6} - ${_t0:0:${#_t0}-6}) ))
-          [ "$_ms" -gt 0 ] 2>/dev/null || _ms=1
-        fi
-        _kb=$(( _sz / _ms ))
-        if [ "$_sz" -gt 1000 ]; then _res_ok=true; else _res_ok=false; _err="empty"; fi
-      else
-        _err="timeout"
-      fi
-      rm -f "$_tmpf" 2>/dev/null
-    fi
-    [ "$_first" = 1 ] || printf ','
-    _first=0
-    printf '{"id":"%s","name":"%s","prefix":"%s","ok":%s,"ms":%s,"kb":%s,"err":"%s"}' \
-      "$_mi" "$(json_esc "$_mn")" "$(json_esc "$_mp")" "$_res_ok" "$_ms" "$_kb" "$_err"
-  done
-  rm -f "$_tmpf" "$_tf" 2>/dev/null
-  printf ']}\n'
-}
-
 subs_manifest_url(){ subs_conf manifest; }
 subs_manifest_get(){ # $1 = 输出文件
 	_mu=$(subs_manifest_url)
@@ -703,29 +606,20 @@ subs_dl_one(){ # $1=id $2=目标 zip；从 subs 清单下载并校验
 	[ -n "$_du" ] || return 1
 	mkdir -p "${_dout%/*}" 2>/dev/null
 	_dtmp="${_dout}.part.$$"
-	while IFS= read -r _du2; do
-		[ -n "$_du2" ] || continue
-		http_fetch "$_du2" "$_dtmp" 300 || continue
-		unzip -t "$_dtmp" >/dev/null 2>&1 || { rm -f "$_dtmp"; continue; }
+	if http_fetch "$_du" "$_dtmp" 300 && unzip -t "$_dtmp" >/dev/null 2>&1; then
 		if mv -f "$_dtmp" "$_dout" 2>/dev/null; then return 0; fi
-	done <<EOF
-$(git_dl_candidates "$_du")
-EOF
+	fi
 	rm -f "$_dtmp" 2>/dev/null
 	return 1
 }
 
-resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；先模块自带 updateJson，再 subs 清单兜底
+resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；主模块走自身 updateJson，子模块只走 OpenList 清单
 	_rid=$1; _rd=$2; _rout=$3
 	if [ "$_rid" = hidehub ]; then
 		_ruj=$(self_update_url)
 		[ -n "${_ruj:-}" ] || return 1
 		fetch_json "$_ruj" "$_rout" && return 0
 		return 1
-	fi
-	if [ -d "$_rd" ]; then
-		_ruj=$(prop "$_rd" updateJson)
-		if [ -n "${_ruj:-}" ] && fetch_json "$_ruj" "$_rout"; then return 0; fi
 	fi
 	_rman="$STATE/upd/_subs_manifest.json"
 	mkdir -p "$STATE/upd" 2>/dev/null
@@ -802,60 +696,27 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
   mkdir -p "$ud" 2>/dev/null; chmod 700 "$STATE" 2>/dev/null
   rm -f "$ud"/*.json 2>/dev/null
   _man="$ud/_subs_manifest.json"
-  subs_manifest_get "$_man" >/dev/null 2>&1 &
+  _manok=false
+  if subs_manifest_get "$_man" >/dev/null 2>&1 && [ -s "$_man" ]; then _manok=true; fi
   ids=""
+  if [ -n "$(self_update_url)" ]; then
+    fetch_json "$(self_update_url)" "$ud/hidehub.json" >/dev/null 2>&1 || true
+    ids="hidehub"
+  fi
+  # 子模块完全以 OpenList 清单为准，不再查询各子模块自带的 GitHub updateJson
   for d in "$M"/*; do
     { [ -f "$d/module.prop" ] || [ -f "$d/module.prop.hide" ]; } || continue
     id=${d##*/}
-    if [ "$id" = hidehub ]; then
-      [ -n "$(self_update_url)" ] && ids="$ids $id"
-      continue
+    [ "$id" = hidehub ] && continue
+    [ "$_manok" = true ] || continue
+    _line=$(man_line "$_man" "$id")
+    [ -n "$_line" ] || continue
+    if man_to_json "$_line" "$ud/$id.json" 2>/dev/null; then
+      ids="$ids $id"
     fi
-    url=$(prop "$d" updateJson)
-    [ -n "${url:-}" ] || continue
-    ids="$ids $id"
   done
-  for id in $ids; do
-    if [ "$id" = hidehub ]; then url=$(self_update_url); else url=$(prop "$M/$id" updateJson); fi
-    [ -n "${url:-}" ] || continue
-    ( fetch_json "$url" "$ud/$id.json" ) &
-  done
-  # 个别模块第一次没抓到（网络抖动/代理慢）最多再补两轮，避免整张卡片漏提示
-  _round=0
-  while [ "$_round" -lt 2 ]; do
-    _round=$((_round + 1))
-    rtry=""
-    for id in $ids; do
-      [ -s "$ud/$id.json" ] || rtry="$rtry $id"
-    done
-    [ -n "$rtry" ] || break
-    sleep 1
-    for id in $rtry; do
-      if [ "$id" = hidehub ]; then url=$(self_update_url); else url=$(prop "$M/$id" updateJson); fi
-      [ -n "${url:-}" ] && ( fetch_json "$url" "$ud/$id.json" ) &
-    done
-    wait
-  done
-  # 清单兜底：没有 updateJson 的子模块（手动更新）以及自带更新源抓取失败的，按 subs/manifest.json 检测
-  if [ ! -s "$_man" ]; then
-    subs_manifest_get "$_man" >/dev/null 2>&1 || true
-  fi
-  if [ -s "$_man" ]; then
-    _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_man" 2>/dev/null)
-    for id in $_mlist; do
-      [ "$id" = hidehub ] && continue
-      case " $ids " in *" $id "*) ;; *) ids="$ids $id" ;; esac
-      _line=$(man_line "$_man" "$id")
-      _mvc=$(man_num "$_line" versionCode)
-      [ -n "${_mvc:-}" ] || continue
-      _curvc=$(json_num "$ud/$id.json" 2>/dev/null || true)
-      [ -n "${_curvc:-}" ] || _curvc=0
-      if [ "$_mvc" -gt "$_curvc" ] 2>/dev/null; then
-        man_to_json "$_line" "$ud/$id.json" 2>/dev/null || true
-      fi
-    done
-  fi
   first=1; fail=0; ups=0
+  [ "$_manok" = true ] || fail=1
   printf '{"ok":true,"items":['
   for id in $ids; do
     d=$M/$id
@@ -867,7 +728,7 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
       if [ "$id" = hidehub ]; then
         printf '{"id":"%s","cur":%s,"err":true,"url":"%s"}' "$id" "$cur" "$(json_esc "$(self_update_url)")"
       else
-        printf '{"id":"%s","cur":%s,"err":true,"url":"%s"}' "$id" "$cur" "$(json_esc "$(prop "$d" updateJson)")"
+        printf '{"id":"%s","cur":%s,"err":true}' "$id" "$cur"
       fi
       fail=$((fail + 1))
       continue
@@ -892,19 +753,38 @@ ksud_bin(){
   printf '%s' ''
 }
 
+upd_worker_alive(){ # $1=pid；确认是本模块的 __dl 后台任务，避免旧 PID 被复用误判
+  case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/cmdline" ]; then
+    _wc=$(tr '\000' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+    case "$_wc" in *hub.sh*__dl*) return 0 ;; esac
+    return 1
+  fi
+  return 0
+}
+
+upd_kill_tree(){ # $1=信号 $2=进程 PID：先记录子进程再逐层结束，避免留下孤儿下载/安装进程
+  _kt_sig=$1; _kt_pid=$2
+  _kt_kids=$(pgrep -P "$_kt_pid" 2>/dev/null)
+  kill -s "$_kt_sig" "$_kt_pid" 2>/dev/null
+  for _kt_c in $_kt_kids; do upd_kill_tree "$_kt_sig" "$_kt_c"; done
+}
+
 do_update(){ # $1 = 模块 id（后台执行）
   id=$1
   d=$M/$id
   stf=$STATE/upd_task_$id.json
+  printf '%s\n' "$$" > "$STATE/upd_task_$id.pid" 2>/dev/null
   tmp=$STATE/upd/$id.json
   mkdir -p "$STATE/upd" 2>/dev/null
   rm -f "$tmp"
   printf '{"running":true,"stage":"check"}\n' >"$stf"
   if ! resolve_update_json "$id" "$d" "$tmp"; then
-    if [ "$id" = hidehub ] || [ -n "$(prop "$d" updateJson)" ]; then
-      printf '{"running":false,"ok":false,"err":"fetch_failed"}\n' >"$stf"
-    else
+    if [ -s "$STATE/upd/_subs_manifest.json" ]; then
       printf '{"running":false,"ok":false,"err":"no_updatejson"}\n' >"$stf"
+    else
+      printf '{"running":false,"ok":false,"err":"fetch_failed"}\n' >"$stf"
     fi
     return 1
   fi
@@ -934,12 +814,13 @@ do_update(){ # $1 = 模块 id（后台执行）
 
   printf '{"running":true,"stage":"download","ver":"%s","latest":%s,"pct":0,"got":0,"total":%s}\n' "$(json_esc "$ver")" "$latest" "$total" >"$stf"
 
-  # 单次下载尝试：后台 curl + 轮询文件大小写进度
+  # 单次直连下载：后台客户端 + 轮询文件大小写进度
   dl_try(){
-    pre=$1
     rm -f "$dest"
     if command -v curl >/dev/null 2>&1; then
-      curl -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "${pre}$zurl" -o "$dest" >/dev/null 2>&1 &
+      curl -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$zurl" -o "$dest" >/dev/null 2>&1 &
+    elif [ -x "$MODDIR/bin/curl" ]; then
+      "$MODDIR/bin/curl" -fL --max-time 900 --connect-timeout 10 --speed-time 20 --speed-limit 2048 "$zurl" -o "$dest" >/dev/null 2>&1 &
     else
       _w=""
       for _wb in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
@@ -947,7 +828,7 @@ do_update(){ # $1 = 模块 id（后台执行）
       done
       [ -n "$_w" ] || command -v wget >/dev/null 2>&1 && [ -z "$_w" ] && _w="wget"
       [ -n "$_w" ] || return 1
-      $_w -q -T 900 -O "$dest" "${pre}$zurl" >/dev/null 2>&1 &
+      $_w -q -T 900 -O "$dest" "$zurl" >/dev/null 2>&1 &
     fi
     cpid=$!
     while kill -0 "$cpid" 2>/dev/null; do
@@ -970,19 +851,7 @@ do_update(){ # $1 = 模块 id（后台执行）
     return 0
   }
 
-  _zurl0=$zurl
-  ok_dl=0
-  # 按 subs.conf 的加速器（或直连）依次尝试
-  while IFS= read -r _zc; do
-    [ -n "$_zc" ] || continue
-    zurl="$_zc"
-    if dl_try ""; then ok_dl=1; break; fi
-  done <<EOF
-$(git_dl_candidates "$_zurl0")
-EOF
-  zurl=$_zurl0
-
-  if [ "$ok_dl" != 1 ]; then
+  if ! dl_try; then
     printf '{"running":false,"ok":false,"err":"download_failed","ver":"%s","latest":%s}\n' "$(json_esc "$ver")" "$latest" >"$stf"
     return 1
   fi
@@ -1044,11 +913,18 @@ cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）；立�
   case "$id" in ''|*/*|.*) echo '{"ok":false,"err":"bad_id"}'; return 1 ;; esac
   stf=$STATE/upd_task_$id.json
   if [ -f "$stf" ] && grep -q '"running":true' "$stf" 2>/dev/null; then
-    echo '{"ok":true,"running":true}'
-    return 0
+    _oldpid=$(cat "$STATE/upd_task_$id.pid" 2>/dev/null)
+    if upd_worker_alive "${_oldpid:-}"; then
+      echo '{"ok":true,"running":true}'
+      return 0
+    fi
+    # 上一次任务进程已经没了但状态还停在 running，清掉后允许重新开始
+    printf '{"running":false,"ok":false,"err":"interrupted"}\n' >"$stf"
+    rm -f "$STATE/upd_task_$id.pid" 2>/dev/null
   fi
   mkdir -p "$STATE/upd" 2>/dev/null
   printf '{"running":true,"stage":"check"}\n' >"$stf"
+  rm -f "$STATE/upd_task_$id.pid" 2>/dev/null
   # 用 setsid 脱离 WebUI/ksud 的进程组，避免页面关闭或 exec 结束时下载进程被一起杀掉
   _self="$0"; [ -f "$_self" ] || _self=/data/adb/modules/hidehub/bin/hub.sh
   if command -v setsid >/dev/null 2>&1; then
@@ -1056,12 +932,42 @@ cmd_update(){ # $1 = 模块 id（未安装时也从 subs 清单安装）；立�
   else
     ( do_update "$id" ) >/dev/null 2>&1 &
   fi
+  # 等后台进程写出 PID 再返回；否则紧接着的进度轮询会把刚启动的任务误判为已中断
+  _wn=0
+  while [ ! -s "$STATE/upd_task_$id.pid" ] && [ "$_wn" -lt 3 ]; do
+    sleep 1
+    _wn=$((_wn + 1))
+  done
   echo '{"ok":true,"started":true}'
 }
 cmd_updatestatus(){ # $1 = 模块 id
   id=${1:-}
   stf=$STATE/upd_task_$id.json
-  if [ -s "$stf" ]; then cat "$stf"; else echo '{"running":false,"ok":false,"err":"no_task"}'; fi
+  if [ -s "$stf" ]; then
+    if grep -q '"running":true' "$stf" 2>/dev/null; then
+      _up=$(cat "$STATE/upd_task_$id.pid" 2>/dev/null)
+      if ! upd_worker_alive "${_up:-}"; then
+        printf '{"running":false,"ok":false,"err":"interrupted"}\n' >"$stf"
+        rm -f "$STATE/upd_task_$id.pid" 2>/dev/null
+      fi
+    fi
+    cat "$stf"
+  else
+    echo '{"running":false,"ok":false,"err":"no_task"}'
+  fi
+}
+
+cmd_reset(){ # $1 = 模块 id；结束卡住的后台任务并清理进度，供面板重试
+  id=${1:-}
+  case "$id" in ''|*/*|.*) echo '{"ok":false,"err":"bad_id"}'; return 1 ;; esac
+  _rp=$(cat "$STATE/upd_task_$id.pid" 2>/dev/null)
+  if upd_worker_alive "${_rp:-}"; then
+    upd_kill_tree TERM "$_rp"
+    sleep 1
+    upd_kill_tree KILL "$_rp"
+  fi
+  rm -f "$STATE/upd_task_$id.json" "$STATE/upd_task_$id.pid" 2>/dev/null
+  echo '{"ok":true}'
 }
 cmd_devmode(){ # $1 = 1 开启 / 0 关闭 USB 调试与开发者模式
   invalidate_status
@@ -1147,7 +1053,7 @@ cmd_subs(){ # 列出 subs 清单里的子模块与已装状态
     echo '{"ok":false,"err":"manifest_failed"}'
     return 1
   fi
-  printf '{"ok":true,"mirror":"%s","items":[' "$(json_esc "$(mirror_prefix)")"
+  printf '{"ok":true,"items":['
   _first=1
   _mlist=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$_sf" 2>/dev/null)
   for _sid in $_mlist; do
@@ -1187,15 +1093,8 @@ cmd_cfg_get(){
   printf ',"fusehide":'
   cfg_list_json "$CFGDIR/fusehide_apps.conf"
   printf ',"subs":'; cfg_kv_json "$CFGDIR/subs.conf"
-  printf ',"mirrors":['
-  _mf=1
-  mirror_catalog | while IFS='|' read -r _mi _mn _mp; do
-    [ -n "$_mi" ] || continue
-    [ "$_mf" = 1 ] || printf ','
-    _mf=0
-    printf '{"id":"%s","name":"%s","prefix":"%s"}' "$_mi" "$(json_esc "$_mn")" "$(json_esc "$_mp")"
-  done
-  printf ']'
+  printf ',"source":{"main":"%s","manifest":"%s","base":"%s"}' \
+    "$(json_esc "$(self_update_url)")" "$(json_esc "$(subs_conf manifest)")" "$(json_esc "$(subs_conf base)")"
   printf ',"hma":{"rules":%s}' "$(rules_count)"
   printf '}\n'
 }
@@ -1327,7 +1226,7 @@ case "${1:-status}" in
   update) cmd_update "${2:-}" ;;
   updatestatus) cmd_updatestatus "${2:-}" ;;
   __dl) do_update "${2:-}" ;;
-  reset) rm -f "$STATE/upd_task_${2:-}.json"; echo '{"ok":true}' ;;
+  reset) cmd_reset "${2:-}" ;;
   open) cmd_open "${2:-}" "${3:-}" ;;
   run) cmd_run "${2:-}" ;;
   toggle) cmd_toggle "${2:-}" "${3:-}" ;;
@@ -1336,7 +1235,6 @@ case "${1:-status}" in
   url) cmd_url "${2:-}" ;;
   cfgget) cmd_cfg_get ;;
   subs) cmd_subs ;;
-  mirrortest) cmd_mirrortest ;;
   cfgput) cmd_cfg_put "${2:-}" ;;
   cfglistput) cmd_cfg_listput "${2:-}" "${3:-}" ;;
   cfgapply) cmd_cfg_apply ;;

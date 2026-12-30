@@ -7,6 +7,7 @@ SH_EXEC = {
     "action.sh", "bin/hub.sh", "boot-completed.sh", "customize.sh",
     "lib.sh", "post-fs-data.sh", "service.sh", "uninstall.sh",
     "payload/autoconfig.sh", "payload/ksu_umount_off.sh",
+    "bin/curl", "bin/curl-core",
 }
 
 def main():

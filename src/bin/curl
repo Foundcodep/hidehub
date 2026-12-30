@@ -1,0 +1,76 @@
+#!/system/bin/sh
+# 随模块的 curl 包装器：使用 Android 系统 DNS 与系统 CA。
+# 手机环境没有 /etc/resolv.conf 和 /etc/ssl/certs，直接运行 musl/mbedTLS
+# 静态 curl 会解析失败或找不到 CA；这里补上这两个 Android 特有的参数。
+# 实际下载由同目录 curl-core 完成，证书验证保持开启。
+
+self=$0
+case "$self" in
+  */*) bindir=${self%/*} ;;
+  *) bindir=$(dirname "$(command -v "$self" 2>/dev/null)") ;;
+esac
+[ -n "$bindir" ] || bindir=.
+
+case "${1:-}" in --version|-V) exec "$bindir/curl-core" "$@";; esac
+
+url=""
+for arg in "$@"; do
+  case "$arg" in http://*|https://*) url=$arg ;; esac
+done
+
+add_resolve=""
+add_tls=""
+if [ -n "$url" ]; then
+  scheme=${url%%://*}
+  rest=${url#*://}
+  hostport=${rest%%/*}
+  host=${hostport%%:*}
+  port=""
+  case "$hostport" in *:*) port=${hostport##*:}; port=${port%%[!0-9]*} ;; esac
+  [ -n "$port" ] || { [ "$scheme" = "https" ] && port=443 || port=80; }
+  # curl-core 的 musl 解析器读不到 Android 的 netd DNS；用系统工具的 IPv4 结果
+  # 写入 --resolve，仍把原始域名交给 TLS 的 SNI 与证书主机名校验。
+  case "$host" in
+    ""|*[!0-9.]*) ip=""
+      for _ns in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /system/bin/busybox /system/xbin/busybox; do
+        [ -x "$_ns" ] || continue
+        ip=$("$_ns" nslookup "$host" 2>/dev/null | sed -n 's/^Address[0-9 ]*: //p' | tail -1 | awk '{print $1}')
+        [ -n "$ip" ] && break
+      done
+      if [ -z "$ip" ] && command -v nslookup >/dev/null 2>&1; then
+        ip=$(nslookup "$host" 2>/dev/null | sed -n 's/^Address[0-9 ]*: //p' | tail -1 | awk '{print $1}')
+      fi
+      case "$ip" in ""|*[!0-9.]*) ip="" ;; esac
+      [ -n "$ip" ] && add_resolve="--resolve $host:$port:$ip"
+      ;;
+  esac
+  if [ "$scheme" = "https" ]; then
+    for _ca in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts /data/misc/keychain/cacerts-added; do
+      [ -d "$_ca" ] || continue
+      _sample=""
+      for _f in "$_ca"/*.0; do
+        [ -f "$_f" ] && { _sample=$_f; break; }
+      done
+      [ -n "$_sample" ] || continue
+      # mbedTLS 后端会同时加载 --cacert 与 --capath；给两份有效路径避免
+      # 它回落到手机不存在的 /etc/ssl/certs 默认目录。
+      case " $* " in *" --cacert "*|*" --capath "*) ;;
+        *) add_tls="--cacert $_sample --capath $_ca" ;;
+      esac
+      break
+    done
+  fi
+fi
+
+# 用 positional 参数转发，路径含空格时不会像 unquoted string 那样被再次拆分。
+if [ -n "$add_resolve" ] || [ -n "$add_tls" ]; then
+  # 解析出的 IP 与目录均来自本机，格式已在上面限制
+  if [ -n "$add_resolve" ] && [ -n "$add_tls" ]; then
+    exec "$bindir/curl-core" $add_resolve $add_tls "$@"
+  elif [ -n "$add_resolve" ]; then
+    exec "$bindir/curl-core" $add_resolve "$@"
+  else
+    exec "$bindir/curl-core" $add_tls "$@"
+  fi
+fi
+exec "$bindir/curl-core" "$@"

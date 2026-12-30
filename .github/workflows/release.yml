@@ -1,5 +1,5 @@
-# 用法：把本文件放到仓库的 .github/workflows/release.yml
-# 推送形如 v1.35 的 tag 时，自动合并 subs/ 最新子模块、打包 zip、生成 update.json 并创建 Release。
+# 推送形如 v1.48 的 tag 时：打包主模块 → 生成指向 OpenList 的 update.json
+# → 上传 NAS → 同步创建 GitHub Release 作为备份。
 name: release
 on:
   push:
@@ -9,18 +9,39 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENLIST_URL: ${{ secrets.OPENLIST_URL || 'https://v6.52n.cc:8005' }}
+      OPENLIST_SHARE_URL: ${{ secrets.OPENLIST_SHARE_URL || 'https://v6.52n.cc:8005/sd/hidehub' }}
     steps:
       - uses: actions/checkout@v4
       - name: Build module zip
         run: |
           VER="${GITHUB_REF_NAME#v}"
           python3 tools/build_zip.py --src src --out "hidehub-v${VER}.zip"
-      - name: Generate update.json
+      - name: Generate update.json for OpenList
         run: |
           VER="${GITHUB_REF_NAME#v}"
           python3 tools/make_github_update.py --repo "${GITHUB_REPOSITORY}" --tag "${GITHUB_REF_NAME}" \
-            --zip "hidehub-v${VER}.zip" --out update.json
-      - name: Publish release
+            --zip "hidehub-v${VER}.zip" \
+            --zip-url "${OPENLIST_SHARE_URL}/hidehub-v${VER}.zip" \
+            --out update.json
+      - name: Upload main module to OpenList
+        env:
+          OPENLIST_USERNAME: ${{ secrets.OPENLIST_USERNAME }}
+          OPENLIST_PASSWORD: ${{ secrets.OPENLIST_PASSWORD }}
+        run: |
+          if [ -z "$OPENLIST_USERNAME" ] || [ -z "$OPENLIST_PASSWORD" ]; then
+            echo "::error::请在仓库 Settings → Secrets and variables → Actions 添加 OPENLIST_USERNAME 与 OPENLIST_PASSWORD"
+            exit 1
+          fi
+          VER="${GITHUB_REF_NAME#v}"
+          python3 tools/upload_openlist.py \
+            --target-dir /hidehub \
+            --public-base "${OPENLIST_SHARE_URL}" \
+            --share-root /hidehub \
+            "hidehub-v${VER}.zip" update.json
+      - name: Publish GitHub release (backup)
         uses: softprops/action-gh-release@v2
         with:
           files: |

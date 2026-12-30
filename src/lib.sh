@@ -178,7 +178,7 @@ ain_install_zip() {
 }
 
 # ------------------------------------------------------------
-# 子模块包下载：主包不再内置子模块 zip，安装/重跑时从 GitHub subs 清单拉取
+# 子模块包下载：主包不再内置子模块 zip，从 OpenList 的 subs 清单拉取
 # ------------------------------------------------------------
 ain_subs_conf() { # $1 = subs.conf 的键
 	_sf="${AIN_PAYLOAD:-/data/adb/modules/hidehub/payload}/config/subs.conf"
@@ -207,45 +207,18 @@ ain_http_get() { # $1=url $2=out $3=超时秒
 	if command -v curl >/dev/null 2>&1; then
 		if curl -fL --max-time "$_ht" --connect-timeout 10 "$_hu" -o "$_ho" 2>/dev/null && [ -s "$_ho" ]; then return 0; fi
 	fi
+	# 随包静态 curl：兼容 Android BusyBox 无法处理的 ECDSA 证书
+	_hn="${AIN_PAYLOAD%/payload}/bin/curl"
+	[ -x "$_hn" ] || _hn="/data/adb/modules/hidehub/bin/curl"
+	if [ -x "$_hn" ] && "$_hn" -fsSL --max-time "$_ht" --connect-timeout 10 "$_hu" -o "$_ho" 2>/dev/null && [ -s "$_ho" ]; then return 0; fi
+	rm -f "$_ho" 2>/dev/null
 	_hw=$(ain_wget_bin) || return 1
 	if $_hw -q -T "$_ht" -O "$_ho" "$_hu" >/dev/null 2>&1 && [ -s "$_ho" ]; then return 0; fi
 	return 1
 }
 
-ain_mirror_apply() { # $1=prefix $2=url → 输出加速后的 url（不适用则不输出）
-	case "$1" in
-		"") printf '%s\n' "$2" ;;
-		"https://cdn.jsdelivr.net/gh/")
-			case "$2" in
-				https://raw.githubusercontent.com/*)
-					_am_rest=${2#https://raw.githubusercontent.com/}
-					_am_usr=${_am_rest%%/*}; _am_rest=${_am_rest#*/}
-					_am_rep=${_am_rest%%/*}; _am_rest=${_am_rest#*/}
-					printf 'https://cdn.jsdelivr.net/gh/%s/%s@%s\n' "$_am_usr" "$_am_rep" "$_am_rest"
-					;;
-			esac
-			;;
-		*)
-			case "$2" in
-				*github.com*|*githubusercontent.com*) printf '%s%s\n' "$1" "$2" ;;
-			esac
-			;;
-	esac
-}
-
-ain_url_candidates() { # 输出下载候选：选了加速器则加速优先再直连；未选默认直连，mirror=1 时追加默认镜像
-	_au_pre=$(ain_subs_conf mirror_prefix 2>/dev/null)
-	if [ -n "${_au_pre:-}" ]; then
-		ain_mirror_apply "$_au_pre" "$1"
-		printf '%s\n' "$1"
-		return 0
-	fi
+ain_url_candidates() { # 统一直连清单或文件地址，不经过任何镜像
 	printf '%s\n' "$1"
-	if [ "$(ain_subs_conf mirror 2>/dev/null)" = "1" ]; then
-		for _pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/" "https://cdn.jsdelivr.net/gh/"; do
-			ain_mirror_apply "$_pre" "$1"
-		done
-	fi
 }
 
 ain_get_url() { # $1=out $2=超时 $3...=候选 url
@@ -315,37 +288,6 @@ ain_json_str() { # $1=json 文件 $2=字段名
 	sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -1
 }
 
-ain_refresh_sub_direct() { # $1=id $2=缓存 zip；按模块自带 updateJson 直查最新版，有更新就下载替换
-	_rdid=$1; _rdcache=$2
-	[ -f "$_rdcache" ] || return 1
-	_rdjson=$(ain_uz -p "$_rdcache" module.prop 2>/dev/null | sed -n 's/^updateJson=//p' | head -1 | tr -d '\r ')
-	[ -n "$_rdjson" ] || return 1
-	_rdcur=$(ain_payload_ver "$_rdcache")
-	case "$_rdcur" in ''|*[!0-9]*) _rdcur=0 ;; esac
-	_rdjf="${_rdcache}.updjson.$$"
-	_rdcands=$(ain_url_candidates "$_rdjson")
-	if ! ain_get_url "$_rdjf" 15 $_rdcands; then rm -f "$_rdjf"; return 1; fi
-	_rdnew=$(ain_json_num "$_rdjf")
-	_rdurl=$(ain_json_str "$_rdjf" zipUrl)
-	rm -f "$_rdjf"
-	case "$_rdnew" in ''|*[!0-9]*) return 1 ;; esac
-	[ "$_rdnew" -gt "$_rdcur" ] 2>/dev/null || return 1
-	[ -n "$_rdurl" ] || return 1
-	_rdtmp="${_rdcache}.direct.$$"
-	_rdsc=$(ain_url_candidates "$_rdurl")
-	if ! ain_get_url "$_rdtmp" 300 $_rdsc; then rm -f "$_rdtmp"; return 1; fi
-	if ! ain_zip_ok "$_rdtmp"; then rm -f "$_rdtmp"; return 1; fi
-	_rdpid=$(ain_uz -p "$_rdtmp" module.prop 2>/dev/null | sed -n 's/^id=//p' | head -1 | tr -d '\r ')
-	_rdvc2=$(ain_payload_ver "$_rdtmp")
-	case "$_rdvc2" in ''|*[!0-9]*) _rdvc2=0 ;; esac
-	if [ "$_rdpid" != "$_rdid" ] || [ "$_rdvc2" -lt "$_rdnew" ] 2>/dev/null; then
-		rm -f "$_rdtmp"
-		return 1
-	fi
-	mv -f "$_rdtmp" "$_rdcache"
-	return 0
-}
-
 ain_get_sub_zip() { # $1=id；结果放 AIN_SUB_ZIP
 	_sgid=$1
 	AIN_SUB_ZIP=""
@@ -368,14 +310,12 @@ ain_get_sub_zip() { # $1=id；结果放 AIN_SUB_ZIP
 			fi
 		fi
 		if ain_dl_sub "$_sgid" "$_scache"; then
-			ain_refresh_sub_direct "$_sgid" "$_scache" >/dev/null 2>&1 || true
 			AIN_SUB_ZIP="$_scache"
 			return 0
 		fi
 	fi
 	if [ "$_have" = "1" ]; then
-		# 直查模块自带更新源：即使仓库定时任务还没同步，也能拿到最新版
-		ain_refresh_sub_direct "$_sgid" "$_scache" >/dev/null 2>&1 || true
+		# 清单暂时不可用：继续用校验过的本地缓存
 		AIN_SUB_ZIP="$_scache"
 		return 0
 	fi

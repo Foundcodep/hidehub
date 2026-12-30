@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""同步子模块包到仓库 subs/ 目录，并生成 subs/manifest.json。
+"""同步子模块包到仓库 subs/ 目录，并生成直连 OpenList 的 subs/manifest.json。
 
 规则：
   * subs/ 目录是子模块包的唯一存放处（主包不再内置这些 zip）。
@@ -7,19 +7,21 @@
     更新源比现有包旧时保持现有包不动。
   * 没有 updateJson 的子模块：若在 RELEASE_SOURCES 里登记了 GitHub 仓库（如 HMA-OSS UID），
     自动读取该仓库最新 Release 的 zip 并比较 versionCode；没有登记的仍靠手动替换 subs/ 同名文件。
-  * 每次运行生成 subs/manifest.json，供手机安装脚本和面板检测/下载。
+  * 每次运行生成 subs/manifest.json，清单基址和每个 zip 地址均指向 OpenList；
+    GitHub Actions 随后把变化的包上传到 NAS，供手机下载。
 
 用法（在仓库根目录）：
   python3 tools/sync_subs.py           # 检测 + 下载 + 写 manifest
   python3 tools/sync_subs.py --check   # 只报告，不改动文件
 """
-import argparse, json, os, re, shutil, ssl, sys, urllib.parse, urllib.request, zipfile
+import argparse, json, os, re, shutil, socket, ssl, sys, urllib.parse, urllib.request, zipfile
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
+socket.setdefaulttimeout(35)  # 避免单个上游连接无限阻塞整个定时同步
 UA = "hidehub-sync"
-DEFAULT_BASE = "https://raw.githubusercontent.com/Foundcodep/hidehub/main/subs/"
+DEFAULT_BASE = "https://v6.52n.cc:8005/sd/hidehub/subs/"
 # 没有 updateJson 的子模块：从这些 GitHub 仓库的 Release 里取最新 zip
 RELEASE_SOURCES = {
     "hma_oss_zygisk": "Muzhe2110/HMA-OSS-UID",
@@ -145,6 +147,7 @@ def main():
     ap.add_argument("--seed-dir", default="src/payload/modules", help="可选：首次缺包时的来源目录")
     ap.add_argument("--base-url", default=DEFAULT_BASE)
     ap.add_argument("--check", action="store_true", help="只报告，不改动文件")
+    ap.add_argument("--offline", action="store_true", help="不查询上游，只用 subs/ 现有包重建 manifest")
     a = ap.parse_args()
 
     subs = a.subs_dir
@@ -178,8 +181,10 @@ def main():
         mid = prop["id"]
         cur = int(prop.get("versionCode") or 0)
         uj = prop.get("updateJson")
-        source = "manual"
-        if uj:
+        source = "remote" if uj else ("release" if mid in RELEASE_SOURCES else "manual")
+        if a.offline:
+            pass
+        elif uj:
             source = "remote"
             try:
                 remote = fetch_json(uj)
@@ -197,7 +202,7 @@ def main():
                     print("%s: 已是最新（vc %d）" % (mid, cur))
             except Exception as e:  # noqa: BLE001
                 print("%s: 更新源读取失败 (%s)，保留现有 vc %d" % (mid, str(e)[:60], cur))
-        elif mid in RELEASE_SOURCES:
+        elif not a.offline and mid in RELEASE_SOURCES:
             repo = RELEASE_SOURCES[mid]
             info = latest_release_zip(repo)
             if info:
