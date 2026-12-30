@@ -548,7 +548,7 @@ fetch_json(){ # $1 url, $2 out；默认直连；subs.conf mirror=1 时直连失�
   ts=$(date +%s)
   _mir=$(subs_conf mirror 2>/dev/null)
   qsep(){ case "$1" in *\?*) printf '&' ;; *) printf '?' ;; esac; }
-  try(){ [ -s "$o" ] && return 0; rm -f "$o"; http_fetch "$1$(qsep "$1")t=$ts" "$o" 10 && [ -s "$o" ]; }
+  try(){ [ -s "$o" ] && return 0; rm -f "$o"; http_fetch "$1$(qsep "$1")t=$ts" "$o" 15 && [ -s "$o" ]; }
   try "$u" && return 0
   [ "$_mir" = "1" ] || return 1
   case "$u" in
@@ -710,20 +710,22 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
     [ -n "${url:-}" ] || continue
     ( fetch_json "$url" "$ud/$id.json" ) &
   done
-  # 个别模块第一次没抓到（网络抖动）就补抓一轮，避免整张卡片漏提示
-  rtry=""
-  for id in $ids; do
-    [ "$id" = hidehub ] && continue
-    [ -s "$ud/$id.json" ] || rtry="$rtry $id"
-  done
-  if [ -n "$rtry" ]; then
+  # 个别模块第一次没抓到（网络抖动/代理慢）最多再补两轮，避免整张卡片漏提示
+  _round=0
+  while [ "$_round" -lt 2 ]; do
+    _round=$((_round + 1))
+    rtry=""
+    for id in $ids; do
+      [ -s "$ud/$id.json" ] || rtry="$rtry $id"
+    done
+    [ -n "$rtry" ] || break
     sleep 1
     for id in $rtry; do
-      url=$(prop "$M/$id" updateJson)
+      if [ "$id" = hidehub ]; then url=$(self_update_url); else url=$(prop "$M/$id" updateJson); fi
       [ -n "${url:-}" ] && ( fetch_json "$url" "$ud/$id.json" ) &
     done
-  fi
-  wait
+    wait
+  done
   # 清单兜底：没有 updateJson 的子模块（手动更新）以及自带更新源抓取失败的，按 subs/manifest.json 检测
   if [ ! -s "$_man" ]; then
     subs_manifest_get "$_man" >/dev/null 2>&1 || true
@@ -753,7 +755,11 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
     if [ ! -s "$f" ]; then
       [ "$first" = 1 ] || printf ','
       first=0
-      printf '{"id":"%s","cur":%s,"err":true}' "$id" "$cur"
+      if [ "$id" = hidehub ]; then
+        printf '{"id":"%s","cur":%s,"err":true,"url":"%s"}' "$id" "$cur" "$(json_esc "$(self_update_url)")"
+      else
+        printf '{"id":"%s","cur":%s,"err":true,"url":"%s"}' "$id" "$cur" "$(json_esc "$(prop "$d" updateJson)")"
+      fi
       fail=$((fail + 1))
       continue
     fi

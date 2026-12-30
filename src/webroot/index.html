@@ -621,7 +621,7 @@ function bind(){
     var dv = el.closest("[data-dev]");
     if(dv){ ev.preventDefault(); toggleDev(); return; }
     var ur = el.closest("[data-updretry]");
-    if(ur){ ev.preventDefault(); loadUpdates(true); return; }
+    if(ur){ ev.preventDefault(); retryUpdateCheck(); return; }
     var ul = el.closest("[data-updlist]");
     if(ul){ ev.preventDefault(); showUpdList(); return; }
     var up = el.closest("[data-upd]");
@@ -735,10 +735,11 @@ function showUpdate(id){
   if(!BRIDGE){ toast("预览：更新 " + nm); return; }
   var curv = it ? ("v" + (it.ver || "?")) : (u.curv ? ("v" + String(u.curv).replace(/^v/i, "")) : ("versionCode " + (u.cur || "?")));
   if(u.err && !updNeed(id)){
-    infoBox(nm + " 更新检查失败",
+    showSheet(nm + " 更新检查失败",
       "没能读到更新源（update.json），所以显示不了新版本。\n\n可能原因：仓库地址有误 / 文件还没发布 / 网络不通。\n当前链接：" + (u.url || "—") +
-      "\n\n检查 module.prop 里的 updateJson 后，重开面板即可再检测一次。",
-      "重开面板");
+      "\n\n点「重试」重新检测一次。",
+      "重试", "稍后", false,
+      function(){ retryUpdateCheck(function(){ showUpdate(id); }); });
     return;
   }
   showSheet(nm + " 有更新",
@@ -750,10 +751,11 @@ function showUpdate(id){
 
 function showUpdList(){
   if(!S.upd){
-    infoBox("更新检查失败",
+    showSheet("更新检查失败",
       "没能拿到模块的更新信息（管理器执行被限制 / 网络不通）。\n\n" +
-      (S.updErr ? ("原始返回：\n" + S.updErr) : "返回为空。") +
-      "\n\n再点顶部「更新 检查失败」可重试。", "知道了");
+      (S.updErr ? ("原始返回：\n" + S.updErr) : "返回为空。"),
+      "重试", "稍后", false,
+      function(){ retryUpdateCheck(showUpdList); });
     return;
   }
   var lines = [], fails = [], n = 0;
@@ -771,8 +773,13 @@ function showUpdList(){
   var su = updOf('hidehub');
   if(su && updNeed('hidehub')) lines.push("· 一键隐藏  → " + (su.ver || ("v" + su.latest)) + "（update.json）");
   var txt = lines.length ? lines.join("\n") : "没有可更新的模块";
-  if(fails.length) txt += "\n\n更新源抓取失败（网络问题，重开面板会重试）：\n" + fails.join("\n");
+  if(fails.length) txt += "\n\n更新源抓取失败（网络问题）：\n" + fails.join("\n");
   if(lines.length) txt += "\n\n点卡片上的「可更新」或顶部胶囊即可升级。";
+  if(fails.length){
+    showSheet("可更新的模块（" + n + "）", txt, "重试检测", "关闭", false,
+      function(){ retryUpdateCheck(showUpdList); });
+    return;
+  }
   infoBox("可更新的模块（" + n + "）", txt, "知道了");
 }
 
@@ -1026,10 +1033,17 @@ function startUpdTimer(){
 }
 
 // force=true（手动刷新）强制重新拉取 update.json，不读本地缓存
+function retryUpdateCheck(after){
+  if(S.updState === "loading"){ toast("正在检测中…"); return; }
+  toast("正在重新检测更新源…");
+  var p = loadUpdates(true);
+  if(p && p.then){ p.then(function(){ if(after) setTimeout(after, 120); }); }
+}
+
 function loadUpdates(force){
   var tok = ++_updTok;
   S.updState = "loading"; S.updErr = ""; render();
-  sh("updates" + (force ? " force" : ""), 60000).then(function(txt){
+  return sh("updates" + (force ? " force" : ""), 60000).then(function(txt){
     if(tok !== _updTok) return;  // 已经有更新的一次检测，丢弃这次的旧结果
     var d = parseOut(txt);
     S.updState = "done"; S.updAt = Date.now();
