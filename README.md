@@ -122,7 +122,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 | SUSFS Guard (LKM) | `susfs_guard_lkm` | v2.4.0-r9 | GitHub Release 源 `inforcqb/susfs4ksu-lkm`（prerelease 也识别） |
 | fgetpriority-next | `fgetpriority-next` | v0.0.18 (18) | 自带 `updateJson` |
 | 充电加速 | `UFCS` | 1.0 (1) | 无上游更新源，手动替换 `subs/UFCS.zip` |
-| DSH Root Bridge | `dsh-ksu-bridge` | v3.19.0 | 自带 `updateJson` |
+| DSH Root Bridge | `dsh-ksu-bridge` | v3.19.0 | 自带 `updateJson`；管理器模块列表隐藏，面板卡片保留，开机由 hidehub 接管 `post-fs-data.sh` / `service.sh` |
 | A神奇的秘密（SingBox_For_Magisk） | `SingBox_For_Magisk` | 20261227_reF1nd-eBPF (27) | 手动维护 `subs/SingBox_For_Magisk.zip`；面板内置卡片，管理器列表隐藏，开机由 hidehub 接管服务 |
 | NoMount（元模块） | `nomount` | v2.4.1 (900) | 最后安装；保留面板子模块入口和管理器启动功能，管理器模块列表隐藏 |
 
@@ -223,7 +223,7 @@ python3 tools/sync_subs.py --check   # 只看报告
 
 - **元模块待重启会拦截安装**：NoMount 有待生效变更时 `ksud` 会返回 `Metamodule installation blocked`，此时先重启手机再更新/安装其它模块。
 - **刷入会关闭 USB 调试 / 开发者选项**（可在面板里开回来）。
-- 刷入会隐藏子模块的 `module.prop`（面板和 Zygisk Next 保持可见；NoMount 的 `module.prop` 也隐藏，但保留 `/data/adb/metamodule` 软链，面板子模块区仍能看到和更新它；A神奇的秘密隐藏管理器条目，但保留面板卡片、WebUI 和由 hidehub 接管的启动脚本）；开机时 `post-fs-data.sh` 会临时恢复 LSPosed 与 Zygisk Next 以便其脚本执行。
+- 刷入会隐藏子模块的 `module.prop`（面板和 Zygisk Next 保持可见；NoMount 的 `module.prop` 也隐藏，但保留 `/data/adb/metamodule` 软链，面板子模块区仍能看到和更新它；A神奇的秘密与 DSH Root Bridge 隐藏管理器条目，但保留面板卡片、WebUI 和由 hidehub 接管的启动脚本，开机时 hidehub 会替它们执行 `post-fs-data.sh` / `service.sh`）；开机时 `post-fs-data.sh` 会临时恢复 LSPosed 与 Zygisk Next 以便其脚本执行。
 - HMA 规则使用包内 `src/payload/config/hma_config.json`（酷安@KNJ蛙 模板）；刷入时按指纹判断，指纹相同保留手改，指纹不同自动备份旧配置后覆盖。
 - 面板优先通过管理器 WebUI 接口执行命令；接口被限制时回退到 `webroot/status.json` 快照显示，只读不可操作。
 

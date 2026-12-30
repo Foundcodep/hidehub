@@ -422,6 +422,14 @@ ain_install_subs() {
 					ain_echo "  ✓ 已从管理器列表隐藏（保留面板子模块入口）"
 				fi
 			fi
+			if [ "$ain_id" = "dsh-ksu-bridge" ]; then
+				_dsbd="/data/adb/modules/dsh-ksu-bridge"
+				if [ -f "$_dsbd/module.prop" ]; then
+					[ -f "$_dsbd/module.prop.bak" ] || cp -f "$_dsbd/module.prop" "$_dsbd/module.prop.bak" 2>/dev/null
+					mv -f "$_dsbd/module.prop" "$_dsbd/module.prop.hide" 2>/dev/null
+					ain_echo "  ✓ 已从管理器列表隐藏（服务由 hidehub 开机接管）"
+				fi
+			fi
 		else
 			ain_echo "  ✗ $ain_name 安装失败"
 			AIN_FAILED="$AIN_FAILED $ain_id"

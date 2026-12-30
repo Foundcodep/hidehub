@@ -455,7 +455,7 @@ cmd_status(){
   fi
 
   # 维护：只隐藏这些模块（面板 + Zygisk Next 保持显示）
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge; do
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
@@ -1000,6 +1000,13 @@ do_update(){ # $1 = 模块 id（后台执行）
       if [ -f "$_sbd/module.prop" ]; then
         [ -f "$_sbd/module.prop.bak" ] || cp -f "$_sbd/module.prop" "$_sbd/module.prop.bak" 2>/dev/null
         mv -f "$_sbd/module.prop" "$_sbd/module.prop.hide" 2>/dev/null
+      fi
+    fi
+    if [ "$id" = "dsh-ksu-bridge" ]; then
+      _dsb="$M/dsh-ksu-bridge"
+      if [ -f "$_dsb/module.prop" ]; then
+        [ -f "$_dsb/module.prop.bak" ] || cp -f "$_dsb/module.prop" "$_dsb/module.prop.bak" 2>/dev/null
+        mv -f "$_dsb/module.prop" "$_dsb/module.prop.hide" 2>/dev/null
       fi
     fi
     printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"path":"%s","reboot":true,"log":"%s"}\n' \
