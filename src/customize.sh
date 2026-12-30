@@ -8,7 +8,7 @@ V=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n 1)
 
 say "********************************************"
 say " 一键隐藏 ${V:-v1.0} · 一体化隐藏环境"
-say " Zygisk Next + LSPosed + SUSFS + FuseHide + HMA + fgetpriority + 充电加速 + NoMount 元模块（最后安装）"
+say " Zygisk Next + SUSFS + FuseHide + HMA + fgetpriority + 充电加速 + NoMount 元模块（最后安装）"
 say "********************************************"
 
 # ---------- 1. 安装方式：音量键选择（全新安装 / 覆盖安装）----------

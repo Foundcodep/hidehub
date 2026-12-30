@@ -1,0 +1,38 @@
+# 用法：复制到仓库的 .github/workflows/sync-subs.yml
+# 定时 + 手动 + 包变化时：同步所有子模块到 subs/，重新生成 subs/manifest.json 并提交回 main
+name: sync-subs
+
+on:
+  schedule:
+    # 每小时跑一次（UTC 时间第 17 分钟）
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/payload/modules/**"
+      - "subs/*.zip"
+      - "tools/sync_subs.py"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync sub-modules and manifest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/sync_subs.py
+      - name: Commit changes
+        run: |
+          git config user.name "hidehub-sync"
+          git config user.email "hidehub-sync@users.noreply.github.com"
+          git add subs
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "chore: sync sub-modules [skip ci]"
+            git push origin HEAD:${{ github.ref_name }}
+          fi

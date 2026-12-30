@@ -1,9 +1,9 @@
 # 一键隐藏（hidehub）
 
-KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、LSPosed、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge 和 NoMount 元模块，并自动写入它们的隐藏配置。
+KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge 和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.40**（versionCode 140）
-- 主包体积：约 **2 MB**（子模块不再打包进主包，刷入/更新时从本仓库 `subs/` 在线拉取）
+- 当前版本：**1.42**（versionCode 142）
+- 主包体积：约 **2 MB**（子模块不再打包进主包，刷入/更新时从本仓库 `subs/` 在线拉取；LSPosed 需手动刷入）
 - 更新源：`https://github.com/Foundcodep/hidehub/releases/latest/download/update.json`
 - 最低要求：Android 10 (API 29)+，arm64 设备
 
@@ -16,6 +16,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 - **安装时自选方式**：刷入时用音量键选择「全新安装（清空 /data/adb 旧残留）」或「覆盖安装（保留现有数据）」，15 秒不按键自动判断。
 - **安装时拉取最新子模块**：子模块统一放在仓库 `subs/`，刷入或面板「执行」时按 `subs/manifest.json` 下载，并对自带 `updateJson` 的模块再直查一次上游，保证拿到最新版。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
+- **LSPosed 手动安装**：不在自动安装/自动补装清单内，避免与 HMA 隐藏规则冲突（HMA 模板已移除 `org.lsposed.manager`）；面板仍可显示并打开已装的 LSPosed 管理器。
 - **GitHub Actions 自动同步**：每小时检查一次上游更新并把最新子模块提交到 `subs/`；推送形如 `v1.41` 的 tag 自动打包发布和生成 `update.json`。
 - **开机接管**：开机脚本会恢复 Zygisk Next / LSPosed 的 `module.prop`、补跑它们被隐藏后的脚本，并重新写入 SUSFS 配置，重启后隐藏环境自动生效。
 
@@ -69,15 +70,16 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
    | 音量下键 ↓ | 覆盖安装 | 只覆盖本模块，保留现有配置与其它模块 |
    | 不按键 | 自动判断 | `/data/adb` 里有本模块痕迹 → 覆盖安装，否则全新安装 |
 
-4. 脚本会从本仓库 `subs/manifest.json` 拉取子模块并逐个安装（安装前有网络检测，失败会回退镜像或本地缓存）：
+4. 脚本会从本仓库 `subs/manifest.json` 拉取子模块并逐个安装（**同名同版本直接跳过**；LSPosed 不在自动安装清单里）：
 
    ```
-   zygisksu → zygisk_lsposed → hma_oss_zygisk → zygisk_fusehide
-   → susfs_allinone → susfs_guard_lkm → fgetpriority-next → UFCS
-   → dsh-ksu-bridge → nomount（元模块，最后安装）
+   zygisksu → hma_oss_zygisk → zygisk_fusehide → susfs_allinone
+   → susfs_guard_lkm → fgetpriority-next → UFCS → dsh-ksu-bridge
+   → nomount（元模块，最后安装）
    ```
 
 5. 安装 NoMount 后会自动创建 `/data/adb/metamodule -> /data/adb/modules/nomount`，并保持它在管理器列表可见。
+6. **LSPosed 需要时手动刷入**（不在自动安装清单，也不会自动补装）；装好后面板仍会显示 LSPosed 卡片并可直接打开管理器。
 6. 写入全部配置（HMA、Zygisk Next、FuseHide、内核特性、SUSFS 等），然后重启手机生效。
 
 > 安装方式结果写入 `/data/adb/hidehub/install_type`（`fresh` / `overwrite`），日志在 `/data/adb/hidehub/install.log`。
@@ -112,7 +114,6 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 | 模块 | id | 当前版本 | 更新来源 |
 |---|---|---|---|
 | Zygisk Next | `zygisksu` | 1.5.4 (905) | 自带 `updateJson` |
-| LSPosed | `zygisk_lsposed` | v2.2.3 (7982) | 自带 `updateJson`（上游 zipUrl 不可直下，失效时手动替换 `subs/zygisk_lsposed.zip`） |
 | HMA-OSS UID | `hma_oss_zygisk` | 7.7 (future-d841bca6) | GitHub Release 源 `Muzhe2110/HMA-OSS-UID` |
 | Zygisk - FuseHide | `zygisk_fusehide` | 1.250 (250) | 自带 `updateJson` |
 | LKM SUSFS 管理器 | `susfs_allinone` | 1.3.5 (27) | 自带 `updateJson` |

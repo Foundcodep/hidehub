@@ -19,7 +19,7 @@ AIN_TS=$(date +%Y%m%d-%H%M%S)
 AIN_KID_MOD=/data/adb/modules/fuckgetpriority
 AIN_KID_STORE=/data/adb/fuckgetpriority
 
-AIN_SUBS="zygisksu zygisk_lsposed hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge nomount"
+AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -412,6 +412,19 @@ ain_install_subs() {
 		ain_new=$(ain_payload_ver "$ain_zip")
 		[ -n "$ain_cur" ] || ain_cur="未装"
 		[ -n "$ain_new" ] || ain_new="?"
+
+		# 已装版本 >= 目标版本：跳过，保留现有模块与配置（也避免元模块出现待重启的 update 标记）
+		case "$ain_cur" in
+			''|*[!0-9]*) : ;;
+			*)
+				case "$ain_new" in
+					''|*[!0-9]*) : ;;
+					*) if [ "$ain_cur" -ge "$ain_new" ] 2>/dev/null && [ -d "/data/adb/modules/$ain_id" ]; then
+							 ain_echo "  - $ain_name：已是最新（vc $ain_cur），跳过"
+							 continue
+					   fi ;;
+				esac ;;
+		esac
 
 		rm -f "/data/adb/modules/$ain_id/remove" 2>/dev/null
 		ain_echo "  → $ain_name 安装中（本机 $ain_cur → $ain_new）…"

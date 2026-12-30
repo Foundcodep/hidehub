@@ -454,7 +454,7 @@ cmd_status(){
   # 附带模块缺失时，后台自动从 GitHub subs 清单下载并补装（下次刷新面板即可看到）
   if [ -d "$MODDIR/payload" ] && [ ! -f "$STATE/.installing" ]; then
     mkdir -p "$STATE/subs" 2>/dev/null
-    for pid in zygisksu zygisk_lsposed hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge nomount; do
+    for pid in zygisksu hma_oss_zygisk zygisk_fusehide fuckgetpriority susfs_allinone rkp_mfr_auto fgetpriority-next UFCS dsh-ksu-bridge nomount; do
       [ -d "$M/$pid" ] && continue
       _azip="$STATE/subs/$pid.zip"
       if [ ! -f "$_azip" ]; then

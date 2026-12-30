@@ -69,7 +69,8 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
   `.github/workflows/sync-subs.yml` 的 `push` 触发会重新生成 `manifest.json`；
   手机面板检测或安装时就会拿到新版本。
 - 其他没有 `updateJson`、也没登记 Release 源的模块同理：覆盖 `subs/` 同名 zip 即可。
-- LSPosed 上游 `update.json` 的 `zipUrl` 不是可直接下载的 zip，自动更新会失败并保留
-  `subs/zygisk_lsposed.zip` 现有包；出新版时手动替换这个文件即可。
+- LSPosed 已从自动安装清单移除（`subs/` 也不再放它的包）：需要时手动刷入
+  `LSPosed-v2.2.3-7982-release.zip`，面板仍会显示已装的 LSPosed 卡片。HMA 规则模板中同时移除了
+  `org.lsposed.manager`，避免 HMA 把管理器自身的 PackageInfo 过滤掉导致管理器闪退。
 - NoMount 元模块（`subs/nomount.zip`）自带更新源，会随定时任务自动同步；安装时排在最后，
   装完自动建 `/data/adb/metamodule` 软链并保持模块可见。
