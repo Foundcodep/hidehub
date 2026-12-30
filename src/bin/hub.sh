@@ -549,12 +549,19 @@ fetch_json(){ # $1 url, $2 out；GitHub 直连失败时依次走镜像（含 jsD
   qsep(){ case "$1" in *\?*) printf '&' ;; *) printf '?' ;; esac; }
   try(){ [ -s "$o" ] && return 0; rm -f "$o"; http_fetch "$1$(qsep "$1")t=$ts" "$o" 10 && [ -s "$o" ]; }
   case "$u" in
-    *githubusercontent.com*|*github.com*)
-      for pre in "" "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+    https://raw.githubusercontent.com/*)
+      # raw 直连有 CDN 延迟：先镜像后直连
+      for pre in "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
         try "${pre}$u" && return 0
       done
       jd=$(printf '%s' "$u" | sed -n 's#^https://raw\.githubusercontent\.com/\([^/]*\)/\([^/]*\)/\(.*\)$#https://cdn.jsdelivr.net/gh/\1/\2@\3#p')
       [ -n "$jd" ] && try "$jd" && return 0
+      try "$u" && return 0
+      ;;
+    *githubusercontent.com*|*github.com*)
+      for pre in "" "https://ghproxy.net/" "https://gh-proxy.com/" "https://ghfast.top/"; do
+        try "${pre}$u" && return 0
+      done
       ;;
     *)
       try "$u" && return 0
