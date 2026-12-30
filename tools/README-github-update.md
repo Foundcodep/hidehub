@@ -43,3 +43,17 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
 
 - 有 `updateJson` 的子模块（Zygisk Next、LKM SUSFS 管理器、fgetpriority-next、DSH Root Bridge、LSPosed）由面板「更新」统一检测，可一键下载刷入。
 - 没有 `updateJson` 的子模块（HMA-OSS UID、FuseHide、SUSFS Guard、UFCS）沿用包内版本，需要我把新版打进一键隐藏包，或手动在管理器里刷入。
+
+## 五、子模块包同步到 GitHub
+
+仓库的 `subs/` 目录存放全部子模块的最新包（当前：Zygisk Next、LKM SUSFS 管理器、FuseHide、DSH Root Bridge、fgetpriority-next）。
+
+- 以后子模块出新版时，在本机执行：
+
+  ```bash
+  export GITHUB_TOKEN=你的token
+  python3 tools/sync_subs.py            # 检测新版本 → 下载 → 上传到 subs/
+  python3 tools/sync_subs.py --check    # 只看检测结果，不下载不上传
+  ```
+
+- 无更新源的子模块（HMA-OSS UID、SUSFS Guard、充电加速）不会自动同步，出新版时手动替换 `src/payload/modules/` 里对应的 zip 再发一版主包。
