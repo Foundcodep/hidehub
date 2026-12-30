@@ -681,7 +681,12 @@ resolve_update_json(){ # $1=id $2=模块目录 $3=输出 update.json；主模块
 	fi
 	_rman="$STATE/upd/_subs_manifest.json"
 	mkdir -p "$STATE/upd" 2>/dev/null
-	[ -s "$_rman" ] || subs_manifest_get "$_rman" >/dev/null 2>&1 || true
+	_rnew="${_rman}.new.$$"
+	if subs_manifest_get "$_rnew" >/dev/null 2>&1 && [ -s "$_rnew" ] && grep -q '"items"' "$_rnew" 2>/dev/null; then
+		mv -f "$_rnew" "$_rman" 2>/dev/null
+	fi
+	rm -f "$_rnew" 2>/dev/null
+	[ -s "$_rman" ] || return 1
 	_rline=$(man_line "$_rman" "$_rid")
 	[ -n "${_rline:-}" ] || return 1
 	man_to_json "$_rline" "$_rout"
