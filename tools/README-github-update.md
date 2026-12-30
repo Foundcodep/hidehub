@@ -61,12 +61,14 @@ python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.33 \
    - 顶部「更新」胶囊调用 `hub.sh updates`：先查每个模块自带的 `updateJson`，
      再用 `subs/manifest.json` 兜底，发现可更新项后点卡片即可下载并刷入（`ksud module install`）。
 
-**没有 `updateJson` 的模块**（HMA-OSS UID、SUSFS Guard、充电加速）无法自动查询上游：
-
-- 更新方式：把新版 zip 发到 `subs/` 目录，文件名与现有文件一致
-  （`hma_oss_zygisk.zip` / `susfs_guard_lkm.zip` / `UFCS.zip`），提交后
+**没有 `updateJson` 的模块**：
+- HMA-OSS UID、SUSFS Guard 已登记到 `tools/sync_subs.py` 的 `RELEASE_SOURCES`，定时任务直接从它们的
+  GitHub Release 取最新 zip（SUSFS Guard 的 `v2.4.0-rX` 是 prerelease，已加入 `ALLOW_PRERELEASE` 一并识别）。
+  当前同步结果：HMA-OSS UID 7.7、SUSFS Guard v2.4.0-r9。
+- 充电加速（UFCS）没有可用的上游更新源：把新版 zip 覆盖到 `subs/UFCS.zip`，提交后
   `.github/workflows/sync-subs.yml` 的 `push` 触发会重新生成 `manifest.json`；
   手机面板检测或安装时就会拿到新版本。
+- 其他没有 `updateJson`、也没登记 Release 源的模块同理：覆盖 `subs/` 同名 zip 即可。
 - LSPosed 上游 `update.json` 的 `zipUrl` 不是可直接下载的 zip，自动更新会失败并保留
   `subs/zygisk_lsposed.zip` 现有包；出新版时手动替换这个文件即可。
 - NoMount 元模块（`subs/nomount.zip`）自带更新源，会随定时任务自动同步；安装时排在最后，

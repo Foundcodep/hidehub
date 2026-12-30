@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Sync sub-modules and manifest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/sync_subs.py
       - name: Commit changes
         run: |
