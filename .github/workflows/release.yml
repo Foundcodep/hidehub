@@ -14,15 +14,15 @@ jobs:
       - name: Build module zip
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          python3 tools/build_zip.py --src src --out "一键隐藏-v${VER}.zip"
+          python3 tools/build_zip.py --src src --out "hidehub-v${VER}.zip"
       - name: Generate update.json
         run: |
           VER="${GITHUB_REF_NAME#v}"
           python3 tools/make_github_update.py --repo "${GITHUB_REPOSITORY}" --tag "${GITHUB_REF_NAME}" \
-            --zip "一键隐藏-v${VER}.zip" --out update.json
+            --zip "hidehub-v${VER}.zip" --out update.json
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            一键隐藏-${{ github.ref_name }}.zip
+            hidehub-${{ github.ref_name }}.zip
             update.json
