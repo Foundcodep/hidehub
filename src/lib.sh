@@ -15,7 +15,7 @@ AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/last-run.log
 AIN_TS=$(date +%Y%m%d-%H%M%S)
 
-AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge ADK_MVP Aurora_clear SingBox_For_Magisk nomount"
+AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge ADK_MVP Aurora_clear cosa_injector OFreezer_Tombstone_Optimizer SingBox_For_Magisk nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -87,6 +87,8 @@ ain_label() {
 		dsh-ksu-bridge)  echo "DSH Root Bridge" ;;
 		ADK_MVP)         echo "Ad Regulator MVP（去广告）" ;;
 		Aurora_clear)    echo "Auroraのv8（清理）" ;;
+		cosa_injector) echo "OP Gaming Core Enhancer" ;;
+		OFreezer_Tombstone_Optimizer) echo "欧加真墓碑增强" ;;
 		SingBox_For_Magisk) echo "A神奇的秘密" ;;
 		zygisk_lsposed)  echo "LSPosed" ;;
 		nomount)         echo "NoMount (元模块)" ;;
@@ -448,6 +450,16 @@ ain_install_subs() {
 					ain_echo "  ✓ 已从管理器列表隐藏（保留面板 App 入口）"
 				fi
 			fi
+			case "$ain_id" in
+				cosa_injector|OFreezer_Tombstone_Optimizer)
+					_nd="/data/adb/modules/$ain_id"
+					if [ -f "$_nd/module.prop" ]; then
+						[ -f "$_nd/module.prop.bak" ] || cp -f "$_nd/module.prop" "$_nd/module.prop.bak" 2>/dev/null
+						mv -f "$_nd/module.prop" "$_nd/module.prop.hide" 2>/dev/null
+						ain_echo "  ✓ 已从管理器列表隐藏（面板入口保留）"
+					fi
+					;;
+			esac
 		else
 			ain_echo "  ✗ $ain_name 安装失败"
 			AIN_FAILED="$AIN_FAILED $ain_id"

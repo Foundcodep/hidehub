@@ -41,6 +41,8 @@ SUBS_ORDER = [
     "dsh-ksu-bridge",
     "ADK_MVP",
     "Aurora_clear",
+    "cosa_injector",
+    "OFreezer_Tombstone_Optimizer",
     "SingBox_For_Magisk",
     "nomount",
 ]

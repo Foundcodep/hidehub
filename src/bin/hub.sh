@@ -328,6 +328,13 @@ cmd_uninstall(){ # $1 = id，停用后的模块可直接卸载
   d=$M/$id
   [ -d "$d" ] || { echo '{"ok":false,"err":"no_module"}'; return 1; }
   [ -f "$d/module.prop.hide" ] && mv -f "$d/module.prop.hide" "$d/module.prop" 2>/dev/null
+  if { [ "$id" = "OFreezer_Tombstone_Optimizer" ] || [ "$id" = "cosa_injector" ]; } && [ -f "$d/uninstall.sh" ]; then
+    ( cd "$d" 2>/dev/null; MODDIR="$d" BOOTMODE=true /system/bin/sh "$d/uninstall.sh" ) >/dev/null 2>&1
+    if [ "$?" != "0" ]; then
+      echo '{"ok":false,"err":"uninstall_failed"}'
+      return 1
+    fi
+  fi
   rm -rf "$d" 2>/dev/null
   rm -rf "/data/adb/modules_update/$id" 2>/dev/null
   rm -f "/data/adb/hidehub/hidden.$id" 2>/dev/null
@@ -402,6 +409,9 @@ item_json(){ # $1 = module dir
       esac
       app_installed "$_ipk" && appv=true
       ;;
+    cosa_injector)
+      kind=action
+      ;;
     *)
       [ -f "$d/webroot/index.html" ] && kind=webui
       ;;
@@ -458,7 +468,7 @@ cmd_status(){
   fi
 
   # 维护：只隐藏这些模块（面板 + Zygisk Next 保持显示）
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP Aurora_clear; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP Aurora_clear cosa_injector OFreezer_Tombstone_Optimizer; do
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
@@ -586,7 +596,9 @@ subs_rank(){ # 固定安装/展示顺序：依赖在前，NoMount 元模块必�
     dsh-ksu-bridge) printf '80\n' ;;
     ADK_MVP) printf '82\n' ;;
     Aurora_clear) printf '83\n' ;;
-    SingBox_For_Magisk) printf '85\n' ;;
+    cosa_injector) printf '84\n' ;;
+    OFreezer_Tombstone_Optimizer) printf '85\n' ;;
+    SingBox_For_Magisk) printf '86\n' ;;
     nomount) printf '90\n' ;;
     *) printf '87\n' ;;
   esac
@@ -1071,6 +1083,20 @@ do_update(){ # $1 = 模块 id（后台执行）
       if [ -f "$_aud/module.prop" ]; then
         [ -f "$_aud/module.prop.bak" ] || cp -f "$_aud/module.prop" "$_aud/module.prop.bak" 2>/dev/null
         mv -f "$_aud/module.prop" "$_aud/module.prop.hide" 2>/dev/null
+      fi
+    fi
+    if [ "$id" = "cosa_injector" ]; then
+      _rcd="$M/cosa_injector"
+      if [ -f "$_rcd/module.prop" ]; then
+        [ -f "$_rcd/module.prop.bak" ] || cp -f "$_rcd/module.prop" "$_rcd/module.prop.bak" 2>/dev/null
+        mv -f "$_rcd/module.prop" "$_rcd/module.prop.hide" 2>/dev/null
+      fi
+    fi
+    if [ "$id" = "OFreezer_Tombstone_Optimizer" ]; then
+      _ofzd="$M/OFreezer_Tombstone_Optimizer"
+      if [ -f "$_ofzd/module.prop" ]; then
+        [ -f "$_ofzd/module.prop.bak" ] || cp -f "$_ofzd/module.prop" "$_ofzd/module.prop.bak" 2>/dev/null
+        mv -f "$_ofzd/module.prop" "$_ofzd/module.prop.hide" 2>/dev/null
       fi
     fi
     printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"reboot":true,"log":"%s"}\n' \

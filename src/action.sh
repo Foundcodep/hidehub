@@ -32,7 +32,7 @@ fi
 
 
 # 只隐藏这些模块（面板 + Zygisk Next 保持显示；它们的脚本由本模块接管）
-for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP Aurora_clear; do
+for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP Aurora_clear cosa_injector OFreezer_Tombstone_Optimizer; do
   _d=/data/adb/modules/$_id
   [ -d "$_d" ] || continue
   [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
