@@ -82,9 +82,9 @@ jobs:
                       out.update('subs/' + p for p in parts if os.path.isfile('subs/' + p))
                   else:
                       out.add(path)
-          elif manifest_changed:
-              for item in manifest.get('items', []):
-                  out.update('subs/' + p for p in (item.get('parts') or []) if os.path.isfile('subs/' + p))
+          # Manifest changes alone don't mean every large module changed.  The
+          # uploader gets the manifest plus only ZIPs that are actually dirty;
+          # --prune-old keeps current fragments.
           for path in sorted(out):
               print(path)
           PY
