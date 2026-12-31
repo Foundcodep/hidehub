@@ -24,6 +24,7 @@ app_comp(){
     hma_oss_zygisk) printf '%s' 'org.frknkrc44.hma_oss/org.frknkrc44.hma_oss.ui.activity.MainActivity' ;;
     zygisk_fusehide) printf '%s' 'io.github.xiaotong6666.fusehide/.ui.app.MainActivity' ;;
     zygisk_lsposed) printf '%s' 'org.lsposed.manager/org.lsposed.manager.ui.activity.MainActivity' ;;
+    Aurora_clear) printf '%s' 'com.aurora.cleanup/.MainActivity' ;;
   esac
 }
 app_pkg(){
@@ -31,6 +32,7 @@ app_pkg(){
     hma_oss_zygisk) printf '%s' 'org.frknkrc44.hma_oss' ;;
     zygisk_fusehide) printf '%s' 'io.github.xiaotong6666.fusehide' ;;
     zygisk_lsposed) printf '%s' 'org.lsposed.manager' ;;
+    Aurora_clear) printf '%s' 'com.aurora.cleanup' ;;
   esac
 }
 app_installed(){
@@ -390,12 +392,13 @@ item_json(){ # $1 = module dir
   [ -d "$d" ] && [ ! -e "$d/disable" ] && on=true
   kind=none; appv=false; rules=0
   case "$id" in
-    hma_oss_zygisk|zygisk_fusehide|zygisk_lsposed)
+    hma_oss_zygisk|zygisk_fusehide|zygisk_lsposed|Aurora_clear)
       kind=app
       case "$id" in
         hma_oss_zygisk) _ipk=org.frknkrc44.hma_oss ;;
         zygisk_fusehide) _ipk=io.github.xiaotong6666.fusehide ;;
         zygisk_lsposed) _ipk=org.lsposed.manager ;;
+        Aurora_clear) _ipk=com.aurora.cleanup ;;
       esac
       app_installed "$_ipk" && appv=true
       ;;
@@ -455,7 +458,7 @@ cmd_status(){
   fi
 
   # 维护：只隐藏这些模块（面板 + Zygisk Next 保持显示）
-  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP; do
+  for _id in hma_oss_zygisk zygisk_fusehide susfs_allinone rkp_mfr_auto fgetpriority-next UFCS zygisk_lsposed YHGames SingBox_For_Magisk dsh-ksu-bridge ADK_MVP Aurora_clear; do
     _d="$M/$_id"
     [ -f "$_d/module.prop" ] && [ ! -f "$_d/module.prop.bak" ] && cp -f "$_d/module.prop" "$_d/module.prop.bak"; [ -f "$_d/module.prop" ] && mv -f "$_d/module.prop" "$_d/module.prop.hide" 2>/dev/null
   done
@@ -582,6 +585,7 @@ subs_rank(){ # 固定安装/展示顺序：依赖在前，NoMount 元模块必�
     UFCS) printf '70\n' ;;
     dsh-ksu-bridge) printf '80\n' ;;
     ADK_MVP) printf '82\n' ;;
+    Aurora_clear) printf '83\n' ;;
     SingBox_For_Magisk) printf '85\n' ;;
     nomount) printf '90\n' ;;
     *) printf '87\n' ;;
@@ -760,11 +764,37 @@ cmd_updates(){ # $1=force：手动刷新时跳过多余的缓存等待
   rm -f "$ud"/*.json 2>/dev/null
   _man="$ud/_subs_manifest.json"
   _manok=false
-  if subs_manifest_get "$_man" >/dev/null 2>&1 && [ -s "$_man" ]; then _manok=true; fi
+  _selfurl=$(self_update_url)
+  # 首次进入通常已由子模块页拉过清单；五分钟内直接复用，避免重复联网。
+  if [ "$frc" != "force" ] && [ -s "$STATE/subs/manifest.json" ] &&
+     grep -q '"items"' "$STATE/subs/manifest.json" 2>/dev/null; then
+    _mt=$(stat -c %Y "$STATE/subs/manifest.json" 2>/dev/null || echo 0)
+    case "$_mt" in ''|*[!0-9]*) _mt=0 ;; esac
+    _now=$(date +%s)
+    if [ "$_mt" -gt 0 ] && [ $((_now - _mt)) -lt 300 ]; then
+      if cp -f "$STATE/subs/manifest.json" "$_man" 2>/dev/null && [ -s "$_man" ]; then
+        _manok=true
+      fi
+    fi
+  fi
+  _mpid=""
+  _spid=""
+  if [ "$_manok" != "true" ]; then
+    rm -f "$_man" 2>/dev/null
+    ( subs_manifest_get "$_man" >/dev/null 2>&1 ) &
+    _mpid=$!
+  fi
   ids=""
-  if [ -n "$(self_update_url)" ]; then
-    fetch_json "$(self_update_url)" "$ud/hidehub.json" >/dev/null 2>&1 || true
+  if [ -n "$_selfurl" ]; then
+    ( fetch_json "$_selfurl" "$ud/hidehub.json" >/dev/null 2>&1 ) &
+    _spid=$!
     ids="hidehub"
+  fi
+  # 主包更新源和子模块清单并行拉取，检查耗时取两者较大值而不是相加。
+  [ -n "$_mpid" ] && wait "$_mpid" 2>/dev/null || true
+  [ -n "$_spid" ] && wait "$_spid" 2>/dev/null || true
+  if [ "$_manok" != "true" ] && [ -s "$_man" ] && grep -q '"items"' "$_man" 2>/dev/null; then
+    _manok=true
   fi
   # 子模块完全以 OpenList 清单为准，不再查询各子模块自带的 GitHub updateJson
   for d in "$M"/*; do
@@ -1034,6 +1064,13 @@ do_update(){ # $1 = 模块 id（后台执行）
       if [ -f "$_akd/module.prop" ]; then
         [ -f "$_akd/module.prop.bak" ] || cp -f "$_akd/module.prop" "$_akd/module.prop.bak" 2>/dev/null
         mv -f "$_akd/module.prop" "$_akd/module.prop.hide" 2>/dev/null
+      fi
+    fi
+    if [ "$id" = "Aurora_clear" ]; then
+      _aud="$M/Aurora_clear"
+      if [ -f "$_aud/module.prop" ]; then
+        [ -f "$_aud/module.prop.bak" ] || cp -f "$_aud/module.prop" "$_aud/module.prop.bak" 2>/dev/null
+        mv -f "$_aud/module.prop" "$_aud/module.prop.hide" 2>/dev/null
       fi
     fi
     printf '{"running":false,"ok":true,"installed":true,"ver":"%s","latest":%s,"reboot":true,"log":"%s"}\n' \

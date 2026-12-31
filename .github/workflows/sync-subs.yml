@@ -104,6 +104,7 @@ jobs:
             --target-dir /hidehub/subs \
             --public-base "${OPENLIST_SHARE_URL}" \
             --share-root /hidehub \
+            --prune-old \
             "${files[@]}"
       - name: Commit changes
         run: |

@@ -97,6 +97,16 @@ class OpenList:
         if j.get("code") != 200:
             raise UploadError("upload %s failed: %s" % (target, (j.get("message") or raw[:200])))
 
+    def list_dir(self, path):
+        j = self.api("POST", "/api/fs/list", {
+            "path": path, "password": "", "page": 1, "per_page": 500, "refresh": False,
+        })
+        return (j.get("data") or {}).get("content") or []
+
+    def remove_names(self, path, names):
+        if names:
+            self.api("POST", "/api/fs/remove", {"dir": path, "names": list(names)})
+
 
 def login(base_url, username, password):
     body = json.dumps({"username": username, "password": password}).encode("utf-8")
@@ -168,6 +178,8 @@ def main():
     ap.add_argument("--share-root", default="/hidehub", help="Full VFS path represented by the public share")
     ap.add_argument("--insecure", action="store_true", help="Skip TLS verification (self-signed server only)")
     ap.add_argument("--no-verify", action="store_true", help="Skip public download verification")
+    ap.add_argument("--prune-old", action="store_true",
+                    help="After upload, delete stale module ZIPs and fragments in target dir")
     ap.add_argument("files", nargs="+", help="Local files to upload; basenames are kept")
     a = ap.parse_args()
 
@@ -185,6 +197,7 @@ def main():
         api = OpenList(a.base_url, token)
         api.ensure_dir(a.target_dir)
         seen = set()
+        manifest_names = set()
         for path in a.files:
             if not os.path.isfile(path):
                 raise UploadError("missing local file: " + path)
@@ -192,6 +205,15 @@ def main():
             if name in seen:
                 raise UploadError("duplicate target filename: " + name)
             seen.add(name)
+            if name == "manifest.json":
+                try:
+                    m = json.load(open(path, encoding="utf-8"))
+                    for it in m.get("items", []):
+                        if it.get("file"):
+                            manifest_names.add(it["file"])
+                        manifest_names.update(it.get("parts") or [])
+                except Exception:
+                    manifest_names = set()
             target = a.target_dir.rstrip("/") + "/" + name
             data = open(path, "rb").read()
             api.put(target, data)
@@ -204,6 +226,19 @@ def main():
                 url = public_url(a.public_base, rel)
                 verify_public(url, data)
                 print("  verified public download: " + url)
+        if a.prune_old:
+            keep = seen | manifest_names | {"manifest.json"}
+            stale = set()
+            for item in api.list_dir(a.target_dir):
+                name = item.get("name") or ""
+                if not name or name in keep:
+                    continue
+                low = name.lower()
+                if low.endswith(".zip") or ".part." in low:
+                    stale.add(name)
+            if stale:
+                api.remove_names(a.target_dir, sorted(stale))
+                print("removed stale OpenList files: " + ", ".join(sorted(stale)))
     except UploadError as e:
         print("ERROR: " + str(e), file=sys.stderr)
         return 1

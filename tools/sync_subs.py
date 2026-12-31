@@ -40,6 +40,7 @@ SUBS_ORDER = [
     "UFCS",
     "dsh-ksu-bridge",
     "ADK_MVP",
+    "Aurora_clear",
     "SingBox_For_Magisk",
     "nomount",
 ]

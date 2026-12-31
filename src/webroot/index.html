@@ -298,8 +298,8 @@ window.addEventListener("load", _e2e);
 setTimeout(_e2e, 400);
 setTimeout(_e2e, 1200);
 var HUB = "/data/adb/modules/hidehub/bin/hub.sh";
-var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","SingBox_For_Magisk"];
-var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"],ADK_MVP:["去","u"],SingBox_For_Magisk:["秘","u"]};
+var PRIMARY = ["YHGames","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","zygisksu","zygisk_lsposed","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","Aurora_clear","SingBox_For_Magisk"];
+var ICON = {UFCS:["充","u"],"dsh-ksu-bridge":["D","g"],YHGames:["月","g"],zygisksu:["N","n"],hma_oss_zygisk:["H","h"],zygisk_fusehide:["F","f"],"fgetpriority-next":["P","p"],zygisk_lsposed:["L","z"],susfs_allinone:["S","u"],rkp_mfr_auto:["R","k"],nomount:["元","u"],ADK_MVP:["去","u"],Aurora_clear:["清","u"],SingBox_For_Magisk:["秘","u"]};
 var S = {data:null,busy:false,upd:null,updState:"idle",updAt:0,updErr:"",subs:null};
 var _updStage = {};
 var _updMark = {};
@@ -548,7 +548,7 @@ function updCount(){
 
 function updChip(){
   if(S.updState === "loading") return '<span class="chip" data-updretry="1" style="cursor:pointer">更新 <b>检查中…</b></span>';
-  if(!S.upd && S.updState !== "done") return '<span class="chip" data-updretry="1" style="cursor:pointer">更新 <b>检查中…</b></span>';
+  if(!S.upd && S.updState !== "done") return '<span class="chip" data-updretry="1" style="cursor:pointer">更新 <b>点此检测</b></span>';
   if(!S.upd) return '<span class="chip bad" data-updretry="1" style="cursor:pointer">更新 <b>检查失败</b> · 点此重试</span>';
   var _un = updCount();
   if(_un > 0) return '<span class="chip warn" data-updlist="1" style="cursor:pointer">发现 <b>'+_un+'</b> 个模块可更新 · 点此查看</span>';
@@ -569,7 +569,7 @@ function devChip(){
   return '<span class="chip devchip">USB调试 <span class="sw'+(on?" on":"")+'" data-dev></span></span>';
 }
 var _subsAt = 0, _subsLoading = false;
-var SUB_ORDER = ["zygisksu","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","SingBox_For_Magisk","nomount"];
+var SUB_ORDER = ["zygisksu","hma_oss_zygisk","zygisk_fusehide","susfs_allinone","susfs_guard_lkm","fgetpriority-next","UFCS","dsh-ksu-bridge","ADK_MVP","Aurora_clear","SingBox_For_Magisk","nomount"];
 function subsSort(items){
   if(!items) return items;
   return items.slice().sort(function(a,b){
@@ -1224,8 +1224,8 @@ function scheduleUpdates(force){
   if(_updTimer) clearTimeout(_updTimer);
   _updTimer = setTimeout(function(){
     _updTimer = null;
-    // 用户正在点卡片/打开模块时不抢执行通道，等空闲 5 秒再查更新
-    if(!force && S.lastTap && (Date.now() - S.lastTap) < 1000){ scheduleUpdates(false); return; }
+    // 手动刷新优先；自动检测在忙碌或刚操作后自动顺延，避免抢占执行通道。
+    if(!force && (S.busy || (S.lastTap && (Date.now() - S.lastTap) < 8000))){ scheduleUpdates(false); return; }
     loadUpdates(!!force);
   }, force ? 0 : 1000);
 }
@@ -1233,22 +1233,25 @@ var UPD_AUTO_MS = 3600000, _updHour = null;
 function updAutoLast(){ var v=0; try{ v=parseInt(localStorage.getItem("hub.updAutoAt")||"0",10)||0; }catch(e){} return v; }
 var UPD_TTL_MS = 10 * 60 * 1000;
 var _idleTimer = null;
-function scheduleIdleUpdates(){
-  // 进面板先不做任何联网检测（会占住管理器执行通道导致卡顿）；
-  // 空闲 45 秒后若缓存过期再后台补查一次。
+function scheduleIdleUpdates(delay){
+  // 先让首屏状态/配置完成；空闲几秒后再在后台补查，不阻塞用户操作。
   if(_idleTimer) clearTimeout(_idleTimer);
   _idleTimer = setTimeout(function(){
     _idleTimer = null;
-    if(S.busy) return;
-    if(S.lastTap && (Date.now() - S.lastTap) < 20000) return;
+    if(document.hidden) return;
+    if(S.busy || (S.lastTap && (Date.now() - S.lastTap) < 8000) || S.updState === "loading"){
+      scheduleIdleUpdates(5000);
+      return;
+    }
     maybeAutoUpdates();
-  }, 45000);
+  }, typeof delay === "number" ? delay : 8000);
 }
 function maybeAutoUpdates(){
   // 本地缓存超过 10 分钟就自动复查一次；手动点顶部「更新」胶囊可随时强制刷新。
   if(S.updState === "loading") return;
   var last = updAutoLast();
   if(last && (Date.now() - last) < UPD_TTL_MS) return;
+  if(S.busy || (S.lastTap && (Date.now() - S.lastTap) < 3000)){ scheduleIdleUpdates(5000); return; }
   scheduleUpdates(false);
 }
 function selfVer(){ try{ var m = document.querySelector("meta[name=hub-ver]"); return m ? m.getAttribute("content") : ""; }catch(e){ return ""; } }
@@ -1531,7 +1534,7 @@ startUpdTimer();
 document.addEventListener("visibilitychange", function(){
   if(document.hidden) return;
   // 刚刷新过就不在返回时再跑一次状态，减少切回面板时的卡顿
-  if(Date.now() - (S.lastLoad || 0) < 8000) return;
+  if(Date.now() - (S.lastLoad || 0) < 8000){ scheduleIdleUpdates(3000); return; }
   load(false);
 });
 bind();

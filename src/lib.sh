@@ -15,7 +15,7 @@ AIN_STATE_DIR=/data/adb/hidehub
 AIN_LOG=$AIN_STATE_DIR/last-run.log
 AIN_TS=$(date +%Y%m%d-%H%M%S)
 
-AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge ADK_MVP SingBox_For_Magisk nomount"
+AIN_SUBS="zygisksu hma_oss_zygisk zygisk_fusehide susfs_allinone susfs_guard_lkm fgetpriority-next UFCS dsh-ksu-bridge ADK_MVP Aurora_clear SingBox_For_Magisk nomount"
 AIN_FAILED=""
 AIN_HMA_DIR=""
 AIN_API=0
@@ -86,6 +86,7 @@ ain_label() {
 		UFCS)            echo "充电加速" ;;
 		dsh-ksu-bridge)  echo "DSH Root Bridge" ;;
 		ADK_MVP)         echo "Ad Regulator MVP（去广告）" ;;
+		Aurora_clear)    echo "Auroraのv8（清理）" ;;
 		SingBox_For_Magisk) echo "A神奇的秘密" ;;
 		zygisk_lsposed)  echo "LSPosed" ;;
 		nomount)         echo "NoMount (元模块)" ;;
@@ -437,6 +438,14 @@ ain_install_subs() {
 					[ -f "$_akd/module.prop.bak" ] || cp -f "$_akd/module.prop" "$_akd/module.prop.bak" 2>/dev/null
 					mv -f "$_akd/module.prop" "$_akd/module.prop.hide" 2>/dev/null
 					ain_echo "  ✓ 已从管理器列表隐藏（保留面板卡片与 WebUI）"
+				fi
+			fi
+			if [ "$ain_id" = "Aurora_clear" ]; then
+				_aud="/data/adb/modules/Aurora_clear"
+				if [ -f "$_aud/module.prop" ]; then
+					[ -f "$_aud/module.prop.bak" ] || cp -f "$_aud/module.prop" "$_aud/module.prop.bak" 2>/dev/null
+					mv -f "$_aud/module.prop" "$_aud/module.prop.hide" 2>/dev/null
+					ain_echo "  ✓ 已从管理器列表隐藏（保留面板 App 入口）"
 				fi
 			fi
 		else

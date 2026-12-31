@@ -1,8 +1,8 @@
 # 一键隐藏（hidehub）
 
-KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge、Ad Regulator MVP（去广告）、A神奇的秘密（SingBox_For_Magisk）和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
+KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境」模块：一个面板统一管理 Zygisk Next、HMA-OSS UID、LKM SUSFS 管理器、SUSFS Guard (LKM)、Zygisk-FuseHide、fgetpriority-next、充电加速、DSH Root Bridge、Ad Regulator MVP（去广告）、Auroraのv8（Aurora_clear）、A神奇的秘密（SingBox_For_Magisk）和 NoMount 元模块，并自动写入它们的隐藏配置。LSPosed 不在自动安装清单里，需要时手动刷入（面板里仍会显示它的卡片并可直接打开管理器）。
 
-- 当前版本：**1.57**（versionCode 157）
+- 当前版本：**1.58**（versionCode 158）
 - 主包体积：约 **2.9 MB**（包含面板、配置和精简静态 curl；子模块仍在面板「子模块」区按需下载安装，LSPosed 需手动刷入）
 - 主模块更新源：`https://v6.52n.cc:8005/sd/hidehub/update.json`
 - 子模块清单：`https://v6.52n.cc:8005/sd/hidehub/subs/manifest.json`
@@ -19,9 +19,11 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 - **安装时自选方式**：刷入时用音量键选择「全新安装（清空 /data/adb 旧残留）」或「覆盖安装（保留现有数据）」，15 秒不按键自动判断。
 - **面板里装子模块**：刷入只装面板与配置。打开面板后「子模块」区列出全部子模块状态：未安装 → 安装，版本较旧 → 更新，版本相同 → 跳过；也可点「全部安装 / 更新」。
 - **自动检测更新**：顶部「更新」胶囊检查所有子模块与主包，可一键下载并交给管理器安装（`ksud` / `magisk` / `apd`），**安装输出在面板弹窗里实时显示**；安装前先拉版本，版本相同直接跳过。
+- **更新检测优化**：主包 `update.json` 与子模块清单并行拉取；复用页面刚加载的 5 分钟内子模块缓存；WebUI 空闲约 8 秒后在后台自动预检，缓存过期才复查，忙碌或刚点击时自动顺延，不阻塞首屏操作。
+- **OpenList 旧包清理**：Actions 在子模块同步上传成功后启用 `--prune-old`，只删除 `subs/` 中当前清单不再引用的旧 ZIP 和分段文件，保留当前清单、当前模块包与主包；GitHub 历史版本仍可用于回滚。
 - **临时下载**：主包和子模块更新包下载到 `/data/local/tmp/hidehub_updates/<模块>-<进程号>/`，不写入 `/sdcard/Download`；安装器退出后无论成功或失败都会自动删除临时目录和安装包。
 - **LSPosed 手动安装**：不在自动安装/自动补装清单内，避免与 HMA 隐藏规则冲突（HMA 模板已移除 `org.lsposed.manager`）；面板仍可显示并打开已装的 LSPosed 管理器。
-- **GitHub Actions 自动同步**：每小时检查一次上游更新，把最新子模块和清单上传到 OpenList 并提交到 `subs/`；推送形如 `v1.57` 的 tag 自动打包、上传主模块与 `update.json` 到 OpenList，同时创建 GitHub Release 备份。
+- **GitHub Actions 自动同步**：每小时检查一次上游更新，把最新子模块和清单上传到 OpenList 并提交到 `subs/`；推送形如 `v1.58` 的 tag 自动打包、上传主模块与 `update.json` 到 OpenList，同时创建 GitHub Release 备份。
 - **开机接管**：开机脚本会恢复 Zygisk Next / LSPosed 的 `module.prop`、补跑它们被隐藏后的脚本，并重新写入 SUSFS 配置，重启后隐藏环境自动生效。
 
 ---
@@ -47,7 +49,7 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 │       └── ksu_umount_off.sh
 ├── subs/                    子模块包与更新清单（唯一的子模块存放处）
 │   ├── manifest.json        面板与刷入脚本检测/下载用的清单
-│   └── *.zip                11 个子模块包（含 76 MB 的 A神奇的秘密，LSPosed 走手动刷入）
+│   └── *.zip                12 个子模块包（含 76 MB 的 A神奇的秘密，LSPosed 走手动刷入）
 ├── tools/
 │   ├── build_zip.py         打包主模块 ZIP（ZIP_STORED、固定时间戳）
 │   ├── make_github_update.py 生成 update.json 并写 module.prop 的 updateJson
@@ -125,12 +127,13 @@ KernelSU / SukiSU / KernelSU Next / Magisk 系通用的「一体化隐藏环境�
 | 充电加速 | `UFCS` | 1.0 (1) | 无上游更新源，手动替换 `subs/UFCS.zip` |
 | DSH Root Bridge | `dsh-ksu-bridge` | v3.19.0 | 自带 `updateJson`；管理器模块列表隐藏，面板卡片保留，开机由 hidehub 接管 `post-fs-data.sh` / `service.sh` |
 | Ad Regulator MVP（去广告） | `ADK_MVP` | v1.3.10 (13810) | 自带 `updateJson`（`Foundcodep/Ad-Regulator` Release）；面板内置卡片，管理器列表隐藏，服务由 hidehub 开机接管 |
+| Auroraのv8（清理） | `Aurora_clear` | ꒰ঌ1238໒꒱ (20261238) | 自带 `updateJson`（`pzpyyy/aurora`）；面板显示 App 入口，管理器列表隐藏，`service.sh` 由 hidehub 开机接管 |
 | A神奇的秘密（SingBox_For_Magisk） | `SingBox_For_Magisk` | 20261227_reF1nd-eBPF (27) | 手动维护 `subs/SingBox_For_Magisk.zip`；面板内置卡片，管理器列表隐藏，开机由 hidehub 接管服务 |
 | NoMount（元模块） | `nomount` | v2.4.1 (900) | 最后安装；保留面板子模块入口和管理器启动功能，管理器模块列表隐藏 |
 
 面板展示、单个安装和「全部安装」都使用固定顺序：
 
-`Zygisk Next → HMA-OSS UID → Zygisk-FuseHide → LKM SUSFS 管理器 → SUSFS Guard → fgetpriority-next → 充电加速 → DSH Root Bridge → Ad Regulator MVP（去广告） → A神奇的秘密 → NoMount`
+`Zygisk Next → HMA-OSS UID → Zygisk-FuseHide → LKM SUSFS 管理器 → SUSFS Guard → fgetpriority-next → 充电加速 → DSH Root Bridge → Ad Regulator MVP（去广告） → Auroraのv8（清理） → A神奇的秘密 → NoMount`
 
 NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦截后续模块安装。OpenList 清单、后端 `hub.sh` 和 WebUI 都会按同一顺序排序。
 
@@ -174,7 +177,7 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
   {
     "version": "1.50",
     "versionCode": 149,
-    "zipUrl": "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.57.zip"
+    "zipUrl": "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.58.zip"
   }
   ```
 
@@ -190,8 +193,8 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
 3. 打 tag 并推送，GitHub Actions 会自动打包、生成指向 OpenList 的 `update.json`、上传主模块到 NAS，并创建 GitHub Release 备份：
 
    ```bash
-   git tag v1.57
-   git push origin v1.57
+   git tag v1.58
+   git push origin v1.58
    ```
 
 4. 手机面板「更新」即可看到新版本，点更新直接下载并由管理器安装，重启生效。
@@ -199,14 +202,14 @@ NoMount 元模块始终排在最后，避免它产生“待重启”标记后拦
 手工方式（不跑 Actions）：
 
 ```bash
-python3 tools/build_zip.py --src src --out "hidehub-v1.57.zip"
-python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.57 \
-    --zip "hidehub-v1.57.zip" --zip-url "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.57.zip" \
+python3 tools/build_zip.py --src src --out "hidehub-v1.58.zip"
+python3 tools/make_github_update.py --repo Foundcodep/hidehub --tag v1.58 \
+    --zip "hidehub-v1.58.zip" --zip-url "https://v6.52n.cc:8005/sd/hidehub/hidehub-v1.58.zip" \
     --out update.json
 OPENLIST_USERNAME=你的上传账号 OPENLIST_PASSWORD=你的密码 \
 python3 tools/upload_openlist.py --base-url https://v6.52n.cc:8005 \
     --target-dir /hidehub --public-base https://v6.52n.cc:8005/sd/hidehub \
-    --share-root /hidehub hidehub-v1.57.zip update.json
+    --share-root /hidehub hidehub-v1.58.zip update.json
 ```
 
 `--zip-url` 让 GitHub Release 里的 `update.json` 也指向 OpenList。详细配置见 `tools/README-openlist.md`。
@@ -225,7 +228,7 @@ python3 tools/sync_subs.py --check   # 只看报告
 
 - **元模块待重启会拦截安装**：NoMount 有待生效变更时 `ksud` 会返回 `Metamodule installation blocked`，此时先重启手机再更新/安装其它模块。
 - **刷入会关闭 USB 调试 / 开发者选项**（可在面板里开回来）。
-- 刷入会隐藏子模块的 `module.prop`（面板和 Zygisk Next 保持可见；NoMount 的 `module.prop` 也隐藏，但保留 `/data/adb/metamodule` 软链，面板子模块区仍能看到和更新它；A神奇的秘密、Ad Regulator MVP 与 DSH Root Bridge 隐藏管理器条目，但保留面板卡片、WebUI 和由 hidehub 接管的启动脚本，开机时 hidehub 会替它们执行 `post-fs-data.sh` / `service.sh`）；开机时 `post-fs-data.sh` 会临时恢复 LSPosed 与 Zygisk Next 以便其脚本执行。
+- 刷入会隐藏子模块的 `module.prop`（面板和 Zygisk Next 保持可见；NoMount 的 `module.prop` 也隐藏，但保留 `/data/adb/metamodule` 软链，面板子模块区仍能看到和更新它；A神奇的秘密、Ad Regulator MVP、Auroraのv8 与 DSH Root Bridge 隐藏管理器条目，但保留面板卡片、WebUI 和由 hidehub 接管的启动脚本，开机时 hidehub 会替它们执行 `post-fs-data.sh` / `service.sh`）；开机时 `post-fs-data.sh` 会临时恢复 LSPosed 与 Zygisk Next 以便其脚本执行。
 - HMA 规则使用包内 `src/payload/config/hma_config.json`（酷安@KNJ蛙 模板）；刷入时按指纹判断，指纹相同保留手改，指纹不同自动备份旧配置后覆盖。
 - 面板优先通过管理器 WebUI 接口执行命令；接口被限制时回退到 `webroot/status.json` 快照显示，只读不可操作。
 
